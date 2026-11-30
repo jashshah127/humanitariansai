@@ -413,6 +413,55 @@ def backfill_tests():
     check("second run finds nothing left to do", (again["tagged"], again["failed"]), (0, 0))
 
 
+def similar_tests(alice, admin):
+    """similar_problems / match_problems: nearest first, the cutoff and limit respected, the
+    problem itself left out, inputs validated, admins only. Hand-made embeddings give exact
+    scores; they point along dimensions 5 and 6, which no other test uses."""
+    print("\nfind similar problems")
+    (a_tok, _), (adm_tok, _) = alice, admin
+
+    def vec(**dims):                       # vec(d5=1.0) -> 768 numbers, zero elsewhere
+        v = [0.0] * 768
+        for k, x in dims.items():
+            v[int(k[1:])] = x
+        return "[" + ",".join(repr(x) for x in v) + "]"
+
+    mark = f"{TEXT_TAG} similar"
+    made = {}
+    for name, e in [("A", vec(d5=1.0)), ("D", vec(d5=1.0)), ("B", vec(d5=0.9, d6=0.43589)),
+                    ("C", vec(d6=1.0)), ("none", None)]:
+        body = {**LOG_ROW, "problem_text": f"{mark} {name}"}
+        if e:
+            body.update(embedding=e, embedding_model="fake-embed")
+        st, d = call("POST", "/rest/v1/problems_log", body=body, prefer="return=representation", **SERVER)
+        made[name] = d[0]["id"] if st == 201 else None
+    if None in made.values():
+        check("server writes the similarity test rows", made, "all written")
+        return
+    name_of = {v: k for k, v in made.items()}
+
+    def rpc(fn, body, tok=adm_tok):
+        st, d = call("POST", f"/rest/v1/rpc/{fn}", tok, body)
+        return st, ([(name_of.get(r["id"], "other"), round(r["similarity"], 2)) for r in d] if st == 200 else code(d))
+
+    check("similar to A: nearest first, A itself left out, unrelated C cut off",
+          rpc("similar_problems", {"p_id": made["A"]}), (200, [("D", 1.0), ("B", 0.9)]))
+    check("limit 1 keeps only the closest", rpc("similar_problems", {"p_id": made["A"], "p_limit": 1}), (200, [("D", 1.0)]))
+    check("a stricter cutoff (0.95) drops B", rpc("similar_problems", {"p_id": made["A"], "p_min_similarity": 0.95}),
+          (200, [("D", 1.0)]))
+    st, got = rpc("match_problems", {"p_embedding": vec(d5=1.0), "p_limit": 3})
+    check("search by embedding finds A, D and B", (st, sorted(n for n, _ in got) if st == 200 else got), (200, ["A", "B", "D"]))
+    check("problem without an embedding is refused (22023)", rpc("similar_problems", {"p_id": made["none"]}), (400, "22023"))
+    check("unknown problem is refused (22023)", rpc("similar_problems", {"p_id": str(uuid.uuid4())}), (400, "22023"))
+    check("wrong-size embedding is refused (22023)", rpc("match_problems", {"p_embedding": "[1,2,3]"}), (400, "22023"))
+    check("limit outside 1-50 is refused (22023)", rpc("similar_problems", {"p_id": made["A"], "p_limit": 0}), (400, "22023"))
+    check("cutoff outside 0-1 is refused (22023)", rpc("similar_problems", {"p_id": made["A"], "p_min_similarity": 1.5}),
+          (400, "22023"))
+    check("normal user is refused (42501)", rpc("similar_problems", {"p_id": made["A"]}, a_tok), (403, "42501"))
+    st, _ = call("POST", "/rest/v1/rpc/similar_problems", None, {"p_id": made["A"]})
+    check("signed-out visitor is refused", st in (401, 403), True)
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -533,6 +582,7 @@ if __name__ == "__main__":
         admin_edit_tests(alice, admin)
         dashboard_tests(alice, admin)
         backfill_tests()
+        similar_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
