@@ -486,6 +486,50 @@ def similar_tests(alice, admin):
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
+def most_asked_by_meaning_tests(alice, admin):
+    """dashboard_most_asked_by_meaning groups near-duplicate problems, biggest group first, each
+    problem in one group only, only inside the date range. Hand-made embeddings on dimensions
+    7-11 (unused elsewhere) give exact similarities; rows sit on fixed past days."""
+    print("\nmost-asked by meaning (v2)")
+    (a_tok, _), (adm_tok, _) = alice, admin
+
+    def vec(**dims):
+        v = [0.0] * 768
+        for k, x in dims.items():
+            v[int(k[1:])] = x
+        return "[" + ",".join(repr(x) for x in v) + "]"
+
+    day = {"p_from": "2026-01-12T00:00:00Z", "p_to": "2026-01-13T00:00:00Z"}
+    rows = [("pulley 1", vec(d7=1.0), "2026-01-12T09:00:00Z"),
+            ("pulley 2", vec(d7=0.99, d10=0.14107), "2026-01-12T10:00:00Z"),       # 0.99 to pulley 1
+            ("pulley 3", vec(d7=0.98, d10=0.19900), "2026-01-12T11:00:00Z"),       # 0.98 to pulley 1
+            ("ramp 1", vec(d8=1.0), "2026-01-12T09:00:00Z"),
+            ("ramp 2", vec(d8=0.95, d11=0.31225), "2026-01-12T12:00:00Z"),         # 0.95 to ramp 1
+            ("circuit", vec(d9=1.0), "2026-01-12T13:00:00Z"),
+            ("pulley, other day", vec(d7=1.0), "2026-01-20T09:00:00Z")]            # outside the range
+    for name, e, at in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{TEXT_TAG} v2 {name}",
+                     "embedding": e, "embedding_model": "fake-embed", "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the v2 test rows", st, 201)
+            return
+
+    def groups(body, tok=adm_tok):
+        st, d = call("POST", "/rest/v1/rpc/dashboard_most_asked_by_meaning", tok, {**day, **body})
+        return st, ([r["group_size"] for r in d] if st == 200 else code(d))
+
+    check("groups near-duplicates, biggest first, the other day left out", groups({}), (200, [3, 2, 1]))
+    st, d = call("POST", "/rest/v1/rpc/dashboard_most_asked_by_meaning", adm_tok, day)
+    check("  ...each group shows one example problem from it",
+          d[0]["example_text"].startswith(f"{TEXT_TAG} v2 pulley") if st == 200 else d, True)
+    # 0.985 sits clearly between the pairs (pulley 1-2: 0.99, 2-3: 0.998, 1-3: 0.98, ramps: 0.95),
+    # never on one: a cutoff equal to a score is decided by rounding, not by the code.
+    check("a stricter cutoff (0.985) splits the looser group", groups({"p_min_similarity": 0.985}), (200, [3, 1, 1, 1]))
+    check("limit 1 returns only the biggest group", groups({"p_limit": 1}), (200, [3]))
+    check("cutoff below 0.5 is refused (22023)", groups({"p_min_similarity": 0.3}), (400, "22023"))
+    check("normal user is refused (42501)", groups({}, a_tok), (403, "42501"))
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -607,6 +651,7 @@ if __name__ == "__main__":
         dashboard_tests(alice, admin)
         backfill_tests()
         similar_tests(alice, admin)
+        most_asked_by_meaning_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:

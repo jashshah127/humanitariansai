@@ -168,6 +168,7 @@ The server cleans the text before the AI sees it. **Dev:** add `"/similar": api`
 | `dashboard_summary` | — | `total, verified, needs_review, unverified, tagged, untagged, awaiting_review` |
 | `dashboard_breakdown` | `p_dimension`: `topic`, `subtopic`, `grade_level`, `difficulty` or `verification` | `[{value, total, verified, needs_review, unverified}]`, biggest first; empty tags appear as `"untagged"` |
 | `dashboard_most_asked` | `p_limit` (1–100) | `[{matched_card, topic, subtopic, total}]`: names via `GET /cards` |
+| `dashboard_most_asked_by_meaning` | `p_limit` (1–100), `p_min_similarity` (0.5–1, default 0.85), `p_max_rows` (default 1,000) | `[{representative_id, example_text, topic, subtopic, group_size}]`: near-duplicate problems grouped, solved or not. About 2 s for 1,000 problems |
 
 ### 5.6 Limits
 - The live site saves nothing until the server's secret key is set on Render.
