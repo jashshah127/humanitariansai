@@ -1,1 +1,5 @@
 .idea/
+
+# personal notes and macOS files never belong in the repo
+frictional-logs/
+.DS_Store
