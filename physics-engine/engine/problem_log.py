@@ -67,7 +67,7 @@ class SupabaseLogStore:
         headers = {"apikey": self.key, "Content-Type": "application/json", "Prefer": prefer}
         try:
             status, raw = self._fetch(method, f"{self.url}/rest/v1/{path}", headers,
-                                      json.dumps(row).encode(), self.timeout)
+                                      None if row is None else json.dumps(row).encode(), self.timeout)
         except (TimeoutError, urllib.error.URLError, ConnectionError, OSError) as e:
             raise LogError(f"{method} problems_log: {type(e).__name__}")
         if not 200 <= status < 300:
@@ -86,8 +86,15 @@ class SupabaseLogStore:
         raw = self._call("POST", "problems_log?select=id", row, "return=representation")
         return json.loads(raw)[0]["id"]
 
-    def update(self, row_id, fields):
-        self._call("PATCH", f"problems_log?id=eq.{row_id}", fields, "return=minimal")
+    def update(self, row_id, fields, only_if=""):
+        """Update one row. `only_if` adds REST filters (e.g. "topic=is.null") so the update
+        applies only while they still hold; returns how many rows changed (0 or 1)."""
+        path = f"problems_log?id=eq.{row_id}" + (f"&{only_if}" if only_if else "") + "&select=id"
+        return len(json.loads(self._call("PATCH", path, fields, "return=representation") or b"[]"))
+
+    def select(self, query):
+        """Read rows with a REST query string (e.g. "select=id,problem_text&topic=is.null")."""
+        return json.loads(self._call("GET", f"problems_log?{query}", None, "") or b"[]")
 
 
 def build_row(query, result):

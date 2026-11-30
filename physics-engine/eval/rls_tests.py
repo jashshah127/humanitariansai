@@ -363,6 +363,56 @@ def dashboard_tests(alice, admin):
     check("signed-out visitor is refused", st in (401, 403), True)
 
 
+def backfill_tests():
+    """backfill.py against the real database: fills missing tags and embeddings on this run's
+    rows only, uses the card's label, and never overwrites an admin's correction."""
+    print("\nbackfill (batch run)")
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+    import backfill
+    from problem_log import SupabaseLogStore
+    store = SupabaseLogStore(URL, SECRET)
+    mark = f"{TEXT_TAG} backfill"
+    ids = {}
+    for name, extra in [("card", {"matched_card": "MECH-DYN-ATWOOD"}), ("plain", {}),
+                        ("admin", {"topic": "Thermodynamics", "subtopic": "Entropy", "tag_source": "admin"})]:
+        st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{mark} {name}", **extra},
+                     prefer="return=representation", **SERVER)
+        ids[name] = d[0]["id"] if st == 201 else None
+    if None in ids.values():
+        check("server writes the backfill test rows", ids, "all written")
+        return
+    only_mine = f"problem_text=like.{urllib.request.quote(mark)}*"
+
+    def llm(prompt, schema):
+        return json.dumps({"topic": "E&M", "subtopic": "Circuits", "grade_level": "high_school",
+                           "difficulty": "easy", "confidence": 0.9}), "fake-model"
+
+    class Emb:
+        model = "fake-embed"
+
+        def __call__(self, text):
+            return [0.0] * 767 + [1.0]
+
+    tags = backfill.fill_tags(store, llm, limit=10, extra=only_mine)
+    embs = backfill.fill_embeddings(store, Emb(), limit=10, extra=only_mine)
+    check("tags: the 2 untagged rows filled, nothing failed", (tags["tagged"], tags["failed"]), (2, 0))
+    check("embeddings: all 3 rows filled", embs["embedded"], 3)
+    rows = {r["id"]: r for r in call("GET", f"/rest/v1/problems_log?select=*&{only_mine}", **SERVER)[1]}
+    check("  ...card row tagged from its card",
+          (rows[ids["card"]]["topic"], rows[ids["card"]]["tag_source"]), ("Mechanics", "engine_card"))
+    check("  ...plain row tagged by the model", (rows[ids["plain"]]["topic"], rows[ids["plain"]]["tag_source"]),
+          ("E&M", "llm"))
+    check("  ...admin's correction untouched",
+          (rows[ids["admin"]]["topic"], rows[ids["admin"]]["tag_source"]), ("Thermodynamics", "admin"))
+    changed = store.update(ids["admin"], {"topic": "Mechanics", "subtopic": "Dynamics", "tag_source": "llm"},
+                           only_if="topic=is.null")
+    check("conditional write on an already-tagged row changes 0 rows", changed, 0)
+    again = backfill.fill_tags(store, llm, limit=10, extra=only_mine)
+    check("second run finds nothing left to do", (again["tagged"], again["failed"]), (0, 0))
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -482,6 +532,7 @@ if __name__ == "__main__":
         tagging_tests()
         admin_edit_tests(alice, admin)
         dashboard_tests(alice, admin)
+        backfill_tests()
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
