@@ -284,6 +284,69 @@ def admin_edit_tests(alice, admin):
           (st, current()["tags_edited_by"]), (204, adm_id))
 
 
+def dashboard_tests(alice, admin):
+    """Admin dashboard functions: correct counts over a known set of rows, only numbers (never
+    text), inputs validated, and nobody but an admin can call them. Run while alice is a user.
+    The rows sit on a fixed past day, so other tests' rows never change the counts."""
+    print("\nadmin dashboard functions")
+    (a_tok, _), (adm_tok, _) = alice, admin
+    day = {"p_from": "2026-01-05T00:00:00Z", "p_to": "2026-01-06T00:00:00Z"}
+    at = "2026-01-05T10:00:00Z"
+    card = {"tag_source": "engine_card"}
+    rows = [
+        {"verification": "verified", "topic": "Mechanics", "subtopic": "Dynamics", "matched_card": "MECH-DYN-ATWOOD",
+         "grade_level": "high_school", "difficulty": "easy", **card},
+        {"verification": "verified", "topic": "Mechanics", "subtopic": "Dynamics", "matched_card": "MECH-DYN-ATWOOD",
+         "grade_level": "high_school", "difficulty": "medium", **card},
+        {"verification": "verified", "topic": "E&M", "subtopic": "Circuits", "matched_card": "EM-CIRCUIT",
+         "grade_level": "intro_undergrad", **card},
+        {"verification": "needs_review", "topic": "Mechanics", "subtopic": "Dynamics", "tag_source": "llm"},
+        {"verification": "unverified"},                                            # not tagged yet
+        {"verification": "unverified", "topic": "Other", "subtopic": "Other", "tag_source": "llm",
+         "needs_review": True, "review_reason": "outside the formula library"},
+    ]
+    for r in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, **r, "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the dashboard test rows", st, 201)
+            return
+
+    def rpc(fn, body, tok=adm_tok):
+        return call("POST", f"/rest/v1/rpc/{fn}", tok, body)
+
+    st, d = rpc("dashboard_summary", day)
+    check("summary counts every row in the range",
+          (st, d[0] if st == 200 else d),
+          (200, {"total": 6, "verified": 3, "needs_review": 1, "unverified": 2,
+                 "tagged": 5, "untagged": 1, "awaiting_review": 1}))
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"})
+    check("topic breakdown: per topic and badge, untagged kept",
+          (st, {r["value"]: (r["total"], r["verified"], r["needs_review"], r["unverified"]) for r in d} if st == 200 else d),
+          (200, {"Mechanics": (3, 2, 1, 0), "E&M": (1, 1, 0, 0), "Other": (1, 0, 0, 1), "untagged": (1, 0, 0, 1)}))
+    check("  ...largest topic comes first", d[0]["value"] if st == 200 and d else None, "Mechanics")
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "grade_level"})
+    check("grade breakdown",
+          (st, {r["value"]: r["total"] for r in d} if st == 200 else d),
+          (200, {"high_school": 2, "intro_undergrad": 1, "untagged": 3}))
+    st, d = rpc("dashboard_most_asked", {**day, "p_limit": 10})
+    check("most-asked by formula card, biggest first",
+          (st, [(r["matched_card"], r["total"]) for r in d] if st == 200 else d),
+          (200, [("MECH-DYN-ATWOOD", 2), ("EM-CIRCUIT", 1)]))
+    check("no function returns problem text",
+          any("problem_text" in r for fn, b in [("dashboard_summary", day), ("dashboard_breakdown", {**day, "p_dimension": "topic"}),
+                                               ("dashboard_most_asked", day)] for r in rpc(fn, b)[1]), False)
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "problem_text"})
+    check("unknown dimension is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_summary", {"p_from": day["p_to"], "p_to": day["p_from"]})
+    check("backwards date range is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_most_asked", {**day, "p_limit": 0})
+    check("limit outside 1-100 is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_summary", day, a_tok)
+    check("normal user is refused (42501)", (st, code(d)), (403, "42501"))
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"}, None)
+    check("signed-out visitor is refused", st in (401, 403), True)
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -402,6 +465,7 @@ if __name__ == "__main__":
         problems_log_tests(alice, admin)
         tagging_tests()
         admin_edit_tests(alice, admin)
+        dashboard_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
