@@ -32,6 +32,7 @@ import urllib.error
 import urllib.request
 
 from classifier import ClassifyError, GeminiClassifierLLM, classify
+from embeddings import EmbedError, to_pgvector
 from redact import redact
 
 
@@ -106,8 +107,22 @@ def tag_fields(c):
             "needs_review": c.needs_review, "review_reason": c.review_reason}
 
 
-def log_and_tag(query, result, store, llm=None):
-    """Steps 1-4 for one solve. Returns "skipped", "untagged" or "tagged".
+def embed_row(row_id, clean, store, embedder):
+    """Store the row's embedding. Returns "embedded" or "not_embedded"; never raises for an
+    embedding failure (the batch run fills it in later)."""
+    try:
+        values = embedder(clean)
+    except EmbedError as e:
+        print(f"[problem_log] row {row_id} left without embedding: {e}", file=sys.stderr)  # no text
+        return "not_embedded"
+    store.update(row_id, {"embedding": to_pgvector(values), "embedding_model": embedder.model})
+    return "embedded"
+
+
+def log_and_tag(query, result, store, llm=None, embedder=None, outcomes=None):
+    """Steps 1-4 for one solve, then the embedding if an `embedder` is given. Returns
+    "skipped", "untagged" or "tagged"; the embedding result is counted in `outcomes` (a dict)
+    when one is passed. Tagging and embedding are independent: either can fail alone.
     A store failure raises LogError (the worker reports it and carries on)."""
     if not (query or "").strip():
         return "skipped"
@@ -115,18 +130,24 @@ def log_and_tag(query, result, store, llm=None):
     row_id = store.insert(row)
     try:
         c = classify(clean, solution=result.get("trace"), llm=llm)
+        store.update(row_id, tag_fields(c))
+        tag_outcome = "tagged"
     except ClassifyError as e:   # counted, just not tagged; a later run can fill it in
         print(f"[problem_log] row {row_id} left untagged: {e}", file=sys.stderr)  # no text
-        return "untagged"
-    store.update(row_id, tag_fields(c))
-    return "tagged"
+        tag_outcome = "untagged"
+    if embedder is not None:
+        e = embed_row(row_id, clean, store, embedder)
+        if outcomes is not None:
+            outcomes[e] = outcomes.get(e, 0) + 1
+    return tag_outcome
 
 
 class ProblemLogger:
     """One background worker behind a bounded queue. submit() never blocks or raises."""
 
-    def __init__(self, store, llm=None, maxsize=100):
+    def __init__(self, store, llm=None, maxsize=100, embedder=None):
         self.store, self.llm = store, llm or GeminiClassifierLLM()
+        self.embedder = embedder     # None = don't embed
         self._q = queue.Queue(maxsize=maxsize)
         self.dropped = 0
         self.outcomes = {}       # "tagged"/"untagged"/"skipped"/"failed" -> count
@@ -142,7 +163,8 @@ class ProblemLogger:
         while True:
             query, result = self._q.get()
             try:
-                outcome = log_and_tag(query, result, self.store, self.llm)
+                outcome = log_and_tag(query, result, self.store, self.llm,
+                                      embedder=self.embedder, outcomes=self.outcomes)
             except Exception:    # one bad entry must never stop the worker
                 traceback.print_exc()
                 outcome = "failed"

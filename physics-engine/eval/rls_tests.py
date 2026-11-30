@@ -216,9 +216,16 @@ def tagging_tests():
     reply = json.dumps({"topic": "E&M", "subtopic": "Circuits", "grade_level": "high_school",
                         "difficulty": "easy", "confidence": 0.9})       # disagrees with the card
     query = f"{TEXT_TAG} I'm jane@uni.edu. Atwood machine, 4 kg and 6 kg: find a and T."
+    class FakeEmbedder:                                                  # no AI call in tests
+        model = "fake-embed"
+
+        def __call__(self, text):
+            return [1.0] + [0.0] * 767
+    counts = {}
     outcome = log_and_tag(query, {"verification": "verified", "trace": solution}, store,
-                          llm=lambda prompt, schema: (reply, "fake-model"))
-    check("server writer: insert + tag succeeds", outcome, "tagged")
+                          llm=lambda prompt, schema: (reply, "fake-model"),
+                          embedder=FakeEmbedder(), outcomes=counts)
+    check("server writer: insert + tag + embed succeeds", (outcome, counts), ("tagged", {"embedded": 1}))
     st, d = call("GET", f"/rest/v1/problems_log?select=*&problem_text=like.*Atwood*"
                         f"&{'problem_text=like.' + urllib.request.quote(TEXT_TAG) + '*'}", **SERVER)
     row = d[0] if st == 200 and d else {}
@@ -229,6 +236,13 @@ def tagging_tests():
           ("Mechanics", "Dynamics", "engine_card", "MECH-DYN-ATWOOD"))
     check("  ...model disagreed -> needs_review with reason",
           (row.get("needs_review"), row.get("review_reason")), (True, "model said E&M / Circuits"))
+    emb = row.get("embedding") or ""
+    check("  ...768-number embedding stored with its model",
+          (emb.count(",") + 1 if emb else 0, emb[:4], row.get("embedding_model")), (768, "[1,0", "fake-embed"))
+    st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "embedding": "[" + ",".join(["0"] * 768) + "]"}, **SERVER)
+    check("embedding without a model name is rejected (23514)", (st, code(d)), (400, "23514"))
+    st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "embedding": "[1,2,3]", "embedding_model": "x"}, **SERVER)
+    check("embedding of the wrong size is rejected", st in (400, 422), True)
     try:
         store.insert({**LOG_ROW, "redactions": -1})
         check("server writer: invalid row raises LogError", "accepted", "LogError")
@@ -273,6 +287,8 @@ def admin_edit_tests(alice, admin):
     check("admin cannot store an unknown grade (23514)", patch(adm_tok, {"grade_level": "kindergarten"}), (400, "23514"))
     st, d = call("DELETE", row, adm_tok)
     check("admin cannot delete rows (42501)", (st, code(d)), (403, "42501"))
+    check("admin cannot overwrite the embedding (42501)",
+          patch(adm_tok, {"embedding": "[" + ",".join(["0"] * 768) + "]", "embedding_model": "x"}), (403, "42501"))
     check("normal user's edit changes 0 rows", patch(a_tok, {"topic": "Mechanics", "subtopic": "Dynamics"}), (200, 0))
     check("signed-out visitor cannot edit (42501)", patch(None, {"needs_review": True})[1], "42501")
     r = current()

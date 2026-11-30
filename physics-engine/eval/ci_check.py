@@ -583,6 +583,94 @@ def redaction_rules():
     return True, "emails/links/phones/IDs replaced and counted; physics numbers untouched; second pass is a no-op"
 
 
+def embedding_rules():
+    """The embedding client follows the classifier's failure rules, returns exactly 768 numbers,
+    and a failed embedding never stops the row from being saved and tagged."""
+    import json
+    from embeddings import GeminiEmbedder, EmbedError, to_pgvector, DIMENSIONS
+    from problem_log import log_and_tag
+
+    def replies(*seq):
+        calls = []
+
+        def post(url, body, headers, timeout):
+            calls.append(url)
+            r = seq[min(len(calls), len(seq)) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return r
+        return post, calls
+
+    ok = (200, json.dumps({"embedding": {"values": [0.5] * DIMENSIONS}}).encode())
+
+    def run(*seq):
+        post, calls = replies(*seq)
+        try:
+            out = GeminiEmbedder(post=post, sleep=lambda s: None)("a block on a ramp")
+            return ("ok", len(out)), len(calls)
+        except EmbedError:
+            return "error", len(calls)
+
+    cases = {}
+    with _EnvPatch(GEMINI_API_KEY="k"):
+        cases["200 -> 768 numbers, one call"] = (run(ok), (("ok", DIMENSIONS), 1))
+        cases["503 then 200 -> retried"] = (run((503, b""), ok), (("ok", DIMENSIONS), 2))
+        cases["timeouts -> gives up after retries"] = (run(TimeoutError()), ("error", 3))
+        cases["429 quota -> gives up at once"] = (run((429, b"")), ("error", 1))
+        cases["400 bad request -> not retried"] = (run((400, b"")), ("error", 1))
+        cases["wrong length -> refused"] = (run((200, json.dumps({"embedding": {"values": [1.0]}}).encode())), ("error", 1))
+    with _EnvPatch(GEMINI_API_KEY=None):
+        cases["no key -> refused"] = (run(ok), ("error", 0))
+    cases["pgvector text form"] = (to_pgvector([1, 0.5]), "[1.0,0.5]")
+
+    class Store:
+        def __init__(self):
+            self.updates = []
+
+        def insert(self, row):
+            return "id1"
+
+        def update(self, row_id, fields):
+            self.updates.append(fields)
+
+    class Emb:
+        model = "fake-embed"
+
+        def __init__(self, fail):
+            self.fail = fail
+
+        def __call__(self, text):
+            if self.fail:
+                raise EmbedError("down")
+            return [0.1] * DIMENSIONS
+
+    def tagger(prompt, schema):
+        return json.dumps({"topic": "Mechanics", "subtopic": "Dynamics", "grade_level": "high_school",
+                           "difficulty": "easy", "confidence": 0.9}), "m1"
+
+    def tagger_down(prompt, schema):
+        from classifier import ClassifyError
+        raise ClassifyError("down")
+
+    unsolved = {"verification": "unverified", "trace": {"route": "no_deterministic_path"}}
+    for label, tag_llm, emb, want in [("tagged + embedded", tagger, Emb(False), ("tagged", {"embedded": 1}, 2)),
+                                      ("embedding down -> still tagged", tagger, Emb(True), ("tagged", {"not_embedded": 1}, 1)),
+                                      ("tagging down -> still embedded", tagger_down, Emb(False), ("untagged", {"embedded": 1}, 1))]:
+        s, counts = Store(), {}
+        got = log_and_tag("A block slides down a ramp.", unsolved, s, tag_llm, embedder=Emb(emb.fail), outcomes=counts)
+        cases[label] = ((got, counts, len(s.updates)), want)
+    s = Store()
+    log_and_tag("A block slides down a ramp.", unsolved, s, tagger, embedder=Emb(False))
+    emb_update = next((u for u in s.updates if "embedding" in u), {})
+    cases["stored with its model name"] = ((emb_update.get("embedding_model"), emb_update.get("embedding", "")[:4]),
+                                           ("fake-embed", "[0.1"))
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("768 numbers; 503/timeout retried, 429/400 not; a failed embedding or tag never "
+                  "blocks the other; model recorded")
+
+
 def model_settings():
     """GEMINI_PARSE_MODEL / GEMINI_TAG_MODELS override the pinned models; unset keeps
     the defaults unchanged."""
@@ -841,6 +929,7 @@ if __name__ == "__main__":
     check("redaction rules", redaction_rules)
     check("problem logging", problem_logging_rules)
     check("model settings", model_settings)
+    check("embeddings", embedding_rules)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     print()

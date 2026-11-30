@@ -68,6 +68,7 @@ import supabase_auth
 import problem_log
 import guest_limits
 from classifier import GeminiClassifierLLM
+from embeddings import GeminiEmbedder
 from rate_limit import RateLimiter
 import static_files
 
@@ -90,7 +91,10 @@ def _tag_llm():
 
 
 # Off unless the server holds the Supabase secret key (problem_log.py explains why).
-_problem_log = (problem_log.ProblemLogger(problem_log.SupabaseLogStore(), llm=_tag_llm())
+# Each saved problem also gets an embedding (for "find similar problems"), from the embedding
+# model's own quota, separate from the parse and tag models.
+_problem_log = (problem_log.ProblemLogger(problem_log.SupabaseLogStore(), llm=_tag_llm(),
+                                          embedder=GeminiEmbedder())
                 if problem_log.configured() else None)
 
 API_GET = ("/health", "/cards", "/stats")
@@ -616,7 +620,7 @@ def main():
         print("WARNING: no auth configured. Every /solve, /parse and /grade call will 401.")
         print("         Set SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY for Supabase sign-in,")
         print("         or JWT_SECRET and mint a token with: python3 mint_token.py --sub you")
-    print(f"Problem log: on (Supabase problems_log; tag models: {', '.join(_problem_log.llm.models)})"
+    print(f"Problem log: on (Supabase problems_log; tag models: {', '.join(_problem_log.llm.models)}; embeddings: {_problem_log.embedder.model})"
           if _problem_log else "Problem log: off (set SUPABASE_SECRET_KEY to store and tag solved problems)")
     print(f"Listening on http://localhost:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
