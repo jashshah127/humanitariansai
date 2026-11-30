@@ -768,6 +768,67 @@ def backfill_rules():
                   "stops on quota; no text printed")
 
 
+def similar_search_rules():
+    """POST /similar: text is cleaned before the AI sees it, the database is asked with the
+    caller's own token (never the secret key), and every reply maps to the right status."""
+    import json
+    import similar_search
+    from embeddings import EmbedError, DIMENSIONS
+
+    seen = {}
+
+    class Emb:
+        model = "fake-embed"
+
+        def __init__(self, fail=False):
+            self.fail = fail
+
+        def __call__(self, text):
+            seen["embedded_text"] = text
+            if self.fail:
+                raise EmbedError("down")
+            return [0.1] * DIMENSIONS
+
+    def reply(status, body):
+        def post(url, data, headers, timeout):
+            seen.update(url=url, headers=headers, body=json.loads(data))
+            if isinstance(status, Exception):
+                raise status
+            return status, json.dumps(body).encode()
+        return post
+
+    def run(post, text="Atwood machine, 4 kg and 6 kg", emb=None, **kw):
+        try:
+            return ("ok", similar_search.search("user-token", text, embedder=emb or Emb(), post=post, **kw))
+        except similar_search.SearchError as e:
+            return e.status
+
+    rows = [{"id": "x", "similarity": 0.9}]
+    cases = {}
+    with _EnvPatch(SUPABASE_URL="http://supabase.test", SUPABASE_PUBLISHABLE_KEY="pk", SUPABASE_SECRET_KEY="SECRET"):
+        cases["results returned, nearest first as the database sent them"] = (run(reply(200, rows)), ("ok", rows))
+        cases["asks match_problems with the caller's token, not the secret key"] = (
+            (seen["url"].endswith("/rpc/match_problems"), seen["headers"]["Authorization"], seen["headers"]["apikey"],
+             "SECRET" in json.dumps(seen["headers"])), (True, "Bearer user-token", "pk", False))
+        run(reply(200, rows), text="I'm jane@uni.edu, find similar Atwood problems")
+        cases["text is cleaned before the AI sees it"] = ("jane@" in seen["embedded_text"], False)
+        cases["non-admin (42501) -> 403"] = (run(reply(403, {"code": "42501"})), 403)
+        cases["bad input (22023) -> 400"] = (run(reply(400, {"code": "22023"})), 400)
+        cases["database unreachable -> 503"] = (run(reply(TimeoutError(), None)), 503)
+        cases["database error -> 503"] = (run(reply(500, {"code": "XX000"})), 503)
+        cases["AI down -> 503"] = (run(reply(200, rows), emb=Emb(fail=True)), 503)
+        cases["empty query -> 400"] = (run(reply(200, rows), text="  "), 400)
+        cases["limit 0 -> 400"] = (run(reply(200, rows), limit=0), 400)
+        cases["cutoff 2 -> 400"] = (run(reply(200, rows), min_similarity=2), 400)
+    with _EnvPatch(SUPABASE_URL=None, SUPABASE_PUBLISHABLE_KEY=None):
+        cases["not set up -> 503"] = (run(reply(200, rows)), 503)
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("cleaned before embedding; caller's token, never the secret key; "
+                  "42501->403, 22023->400, outages->503; inputs validated")
+
+
 def model_settings():
     """GEMINI_PARSE_MODEL / GEMINI_TAG_MODELS override the pinned models; unset keeps
     the defaults unchanged."""
@@ -1028,6 +1089,7 @@ if __name__ == "__main__":
     check("model settings", model_settings)
     check("embeddings", embedding_rules)
     check("backfill", backfill_rules)
+    check("similar search", similar_search_rules)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     print()

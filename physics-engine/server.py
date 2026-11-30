@@ -66,6 +66,7 @@ from formula_kb import ALL_CARDS
 from jwt_auth import verify_token, bearer_token_from_header, TokenError
 import supabase_auth
 import problem_log
+import similar_search
 import guest_limits
 from classifier import GeminiClassifierLLM
 from embeddings import GeminiEmbedder
@@ -579,6 +580,21 @@ class Handler(BaseHTTPRequestHandler):
                     if not ok:
                         return
                 return self._send(200, _with_guest(api_grade(body), remaining))
+            if path == "/similar":
+                # Admins only -- decided by the database (similar_search.py), not here. One
+                # embedding call, so it goes through the shared model-call limiter.
+                if not _authenticate(self):
+                    return
+                if not _rate_limited(self):
+                    return
+                if self.caller.get("kind") != "supabase":
+                    return self._send(403, {"error": "Only admins can search the problem log."})
+                try:
+                    results = similar_search.search(self.caller["token"], body.get("query"),
+                                                    body.get("limit", 5), body.get("min_similarity", 0.75))
+                except similar_search.SearchError as e:
+                    return self._send(e.status, {"error": str(e)})
+                return self._send(200, {"results": results})
             return self._send(404, {"error": "not found"})
         except BadRequest as e:
             return self._send(400, {"error": str(e)})

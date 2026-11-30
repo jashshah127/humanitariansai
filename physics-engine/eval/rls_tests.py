@@ -461,6 +461,30 @@ def similar_tests(alice, admin):
     st, _ = call("POST", "/rest/v1/rpc/similar_problems", None, {"p_id": made["A"]})
     check("signed-out visitor is refused", st in (401, 403), True)
 
+    # The server's search module (POST /similar), against this database, with a stand-in AI.
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+    import similar_search
+
+    class Emb:
+        model = "fake-embed"
+
+        def __call__(self, text):
+            return [float(x) for x in vec(d5=1.0)[1:-1].split(",")]
+    saved = {k: os.environ.get(k) for k in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")}
+    os.environ.update(SUPABASE_URL=URL, SUPABASE_PUBLISHABLE_KEY=PUBLISHABLE)
+    try:
+        got = similar_search.search(adm_tok, "two masses over a pulley", limit=3, embedder=Emb())
+        check("search API: admin finds A, D and B", sorted(name_of.get(r["id"], "other") for r in got), ["A", "B", "D"])
+        try:
+            similar_search.search(a_tok, "two masses over a pulley", embedder=Emb())
+            check("search API: normal user is refused (403)", "allowed", 403)
+        except similar_search.SearchError as e:
+            check("search API: normal user is refused (403)", e.status, 403)
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
 
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
