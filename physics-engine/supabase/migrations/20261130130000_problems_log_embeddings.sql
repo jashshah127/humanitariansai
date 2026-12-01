@@ -13,6 +13,21 @@
 
 create extension if not exists vector with schema extensions;
 
+-- The hosted project already had pgvector, installed in `public` by the 13-14 Oct prototype
+-- (tables vector_playground and problem_history use it). Move it to `extensions`, where Supabase
+-- recommends extensions live (its security advisor flags ones in public) and where this project's
+-- functions look for it. Existing columns keep working: they refer to the type itself, not to its
+-- schema name. Rehearsed on a scratch copy (30 Nov): old rows and similarity scores unchanged.
+-- Where pgvector is already in `extensions` (a fresh database), this does nothing.
+do $$
+begin
+  if exists (select 1 from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+             where e.extname = 'vector' and n.nspname <> 'extensions') then
+    alter extension vector set schema extensions;
+  end if;
+end;
+$$;
+
 alter table public.problems_log
   add column embedding       extensions.vector(768),
   add column embedding_model text;
