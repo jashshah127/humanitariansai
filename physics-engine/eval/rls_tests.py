@@ -357,8 +357,34 @@ def dashboard_tests(alice, admin):
     check("backwards date range is rejected (22023)", (st, code(d)), (400, "22023"))
     st, d = rpc("dashboard_most_asked", {**day, "p_limit": 0})
     check("limit outside 1-100 is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_export", day)
+    got = {(r["section"], r["value"]): (r["total"], r["verified"], r["needs_review"], r["unverified"])
+           for r in d} if st == 200 else d
+    check("export: headline rows, each split by badge",
+          {k: v for k, v in got.items() if k[0] == "summary"} if st == 200 else got,
+          {("summary", "all problems"): (6, 3, 1, 2), ("summary", "tagged"): (5, 3, 1, 1),
+           ("summary", "untagged"): (1, 0, 0, 1), ("summary", "awaiting review"): (1, 0, 0, 1)})
+    check("export: topic rows match the topic breakdown",
+          {k[1]: v for k, v in got.items() if k[0] == "topic"} if st == 200 else got,
+          {"Mechanics": (3, 2, 1, 0), "E&M": (1, 1, 0, 0), "Other": (1, 0, 0, 1), "untagged": (1, 0, 0, 1)})
+    check("export: also subtopic, grade and difficulty sections",
+          sorted({k[0] for k in got}) if st == 200 else got, ["difficulty", "grade_level", "subtopic", "summary", "topic"])
+    req = urllib.request.Request(URL + "/rest/v1/rpc/dashboard_export", method="POST", data=json.dumps(day).encode(),
+                                 headers={"apikey": PUBLISHABLE, "Authorization": f"Bearer {adm_tok}",
+                                          "Content-Type": "application/json", "Accept": "text/csv"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        ctype, lines = r.headers.get("Content-Type", ""), r.read().decode().splitlines()
+    import csv                         # read it as a spreadsheet would (values with spaces are quoted)
+    table = list(csv.reader(lines))
+    check("export as a CSV file: header row, then one line per number",
+          (ctype.startswith("text/csv"), table[0], table[1]),
+          (True, ["section", "value", "total", "verified", "needs_review", "unverified"],
+           ["summary", "all problems", "6", "3", "1", "2"]))
+    check("  ...no problem text anywhere in the file", any(TEXT_TAG in line for line in lines), False)
     st, d = rpc("dashboard_summary", day, a_tok)
     check("normal user is refused (42501)", (st, code(d)), (403, "42501"))
+    st, d = rpc("dashboard_export", day, a_tok)
+    check("normal user cannot export (42501)", (st, code(d)), (403, "42501"))
     st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"}, None)
     check("signed-out visitor is refused", st in (401, 403), True)
 

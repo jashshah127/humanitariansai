@@ -169,6 +169,21 @@ The server cleans the text before the AI sees it. **Dev:** add `"/similar": api`
 | `dashboard_breakdown` | `p_dimension`: `topic`, `subtopic`, `grade_level`, `difficulty` or `verification` | `[{value, total, verified, needs_review, unverified}]`, biggest first; empty tags appear as `"untagged"` |
 | `dashboard_most_asked` | `p_limit` (1–100) | `[{matched_card, topic, subtopic, total}]`: names via `GET /cards` |
 | `dashboard_most_asked_by_meaning` | `p_limit` (1–100), `p_min_similarity` (0.5–1, default 0.85), `p_max_rows` (default 1,000) | `[{representative_id, example_text, topic, subtopic, group_size}]`: near-duplicate problems grouped, solved or not. About 2 s for 1,000 problems |
+| `dashboard_trend` | `p_bucket`: `day` or `week` (weeks start Monday, UTC; range ≤ 400 days) | `[{period_start, total, verified, needs_review, unverified}]`, every period including empty ones (zeros) |
+| `dashboard_export` | — | `[{section, value, total, verified, needs_review, unverified}]`: summary rows, then topic, subtopic, grade_level and difficulty breakdowns. Ask for CSV (below) |
+
+**CSV download** (for the manager): the same call, asking for CSV:
+```js
+const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/dashboard_export`, {
+  method: "POST",
+  headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${accessToken}`,
+             "Content-Type": "application/json", Accept: "text/csv" },
+  body: JSON.stringify({ p_from, p_to }),
+});
+const blob = new Blob([await res.text()], { type: "text/csv" });   // then offer it as a download
+```
+Every cell comes from a fixed list (topics, grade and difficulty values), never from typed text, so the file can't
+carry spreadsheet formula injection.
 
 ### 5.6 Limits
 - The live site saves nothing until the server's secret key is set on Render.
