@@ -591,6 +591,68 @@ def trend_tests(alice, admin):
           (403, "42501"))
 
 
+def alert_tests(alice, admin):
+    """Unverified-spike alert: fires on a real jump, stays quiet on a small day or with no history,
+    raises one alert per spike, and admins can read and acknowledge (only) the alert. The hourly
+    check is run directly, as the scheduler would, with a fixed 'now' on past dates."""
+    print("\nunverified-spike alert")
+    (a_tok, _), (adm_tok, _) = alice, admin
+
+    def put(count, unverified, start, step_hours=1):
+        import datetime
+        t = datetime.datetime.fromisoformat(start.replace("Z", "+00:00"))
+        for i in range(count):
+            at = (t + datetime.timedelta(hours=i * step_hours)).strftime("%Y-%m-%dT%H:00:00Z")
+            v = "unverified" if i < unverified else "verified"
+            st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "verification": v, "created_at": at}, **SERVER)
+            if st != 201:
+                return False
+        return True
+
+    ok = (put(20, 2, "2026-04-02T10:00:00Z", 12)          # baseline: 10% unverified over two weeks
+          and put(10, 5, "2026-04-15T00:00:00Z")           # last 24 h: 50% unverified -> spike
+          and put(20, 0, "2026-05-02T10:00:00Z", 12)       # May baseline: 0%
+          and put(3, 3, "2026-05-15T05:00:00Z")            # May: only 3 problems -> too few
+          and put(10, 10, "2026-06-15T00:00:00Z"))         # June: bad day but no history
+    if not ok:
+        check("server writes the alert test rows", ok, True)
+        return
+
+    def run_check(at):
+        return sql(f"select public.check_unverified_spike('{at}')")
+
+    check("real jump (10% -> 50%) raises an alert", run_check("2026-04-15T12:00:00Z"), "t")
+    check("  ...run again: no second alert for the same spike", run_check("2026-04-15T12:00:00Z"), "f")
+    check("quiet day (3 problems) raises nothing", run_check("2026-05-15T12:00:00Z"), "f")
+    check("no history to compare with raises nothing", run_check("2026-06-15T12:00:00Z"), "f")
+
+    st, d = call("GET", "/rest/v1/admin_alerts?select=*&window_end=eq.2026-04-15T12:00:00%2B00:00", adm_tok)
+    a = d[0] if st == 200 and len(d) == 1 else {}
+    check("admin sees exactly one alert with the right numbers",
+          (st, len(d) if st == 200 else d, a.get("recent_total"), a.get("recent_unverified"), a.get("baseline_total")),
+          (200, 1, 10, 5, 20))
+    check("  ...message states the jump", ("50%" in a.get("message", ""), "10%" in a.get("message", "")), (True, True))
+    st, d = call("GET", "/rest/v1/admin_alerts?select=id", a_tok)
+    check("normal user sees no alerts", (st, len(d) if st == 200 else d), (200, 0))
+    st, _ = call("GET", "/rest/v1/admin_alerts?select=id")
+    check("signed-out visitor is refused", st, 401)
+    row = f"/rest/v1/admin_alerts?id=eq.{a.get('id')}"
+    st, d = call("PATCH", row, adm_tok, {"acknowledged_at": "2026-04-15T13:00:00Z"}, prefer="return=representation")
+    check("admin acknowledges the alert", (st, len(d) if st == 200 else d), (200, 1))
+    st, d = call("PATCH", row, adm_tok, {"recent_share": 0.0})
+    check("admin cannot change the alert's numbers (42501)", (st, code(d)), (403, "42501"))
+    st, d = call("DELETE", row, adm_tok)
+    check("admin cannot delete alerts (42501)", (st, code(d)), (403, "42501"))
+    st, d = call("POST", "/rest/v1/rpc/check_unverified_spike", adm_tok, {})
+    check("nobody can run the check from a browser", st in (401, 403, 404), True)
+    st, d = call("POST", "/rest/v1/rpc/dashboard_unverified_status", adm_tok, {})
+    check("admin reads the current numbers", (st, sorted(d[0]) if st == 200 and d else d),
+          (200, sorted(["window_start", "window_end", "recent_total", "recent_unverified", "recent_share",
+                        "baseline_total", "baseline_share", "is_spike"])))
+    st, d = call("POST", "/rest/v1/rpc/dashboard_unverified_status", a_tok, {})
+    check("normal user cannot read them (42501)", (st, code(d)), (403, "42501"))
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -714,6 +776,7 @@ if __name__ == "__main__":
         similar_tests(alice, admin)
         most_asked_by_meaning_tests(alice, admin)
         trend_tests(alice, admin)
+        alert_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
@@ -724,6 +787,7 @@ if __name__ == "__main__":
             sql(f"update public.guest_daily_usage set used = greatest(used - {GUEST_DAILY_ADDED[0]}, 0) "
                 "where day = (now() at time zone 'utc')::date")          # give back today's total
         sql(f"delete from public.problems_log where problem_text like '{TEXT_TAG}%'")
+        sql("delete from public.admin_alerts where window_end < '2026-07-01'")      # alert tests use Apr-Jun
         sql(f"delete from auth.users where email like 'rlstest-%-{RUN}@test.dev'")    # cascades to profiles
         print("\ncleaned up this run's users and rows")
 

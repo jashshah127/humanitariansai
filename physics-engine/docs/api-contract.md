@@ -185,6 +185,20 @@ const blob = new Blob([await res.text()], { type: "text/csv" });   // then offer
 Every cell comes from a fixed list (topics, grade and difficulty values), never from typed text, so the file can't
 carry spreadsheet formula injection.
 
+**Unverified-spike alerts.** Every hour the database compares the last 24 hours with the previous 14 days.
+If the Unverified share jumps by 20 points or more (with at least 10 problems in both periods), it adds a row to
+`admin_alerts`. One alert per spike.
+```js
+const { data: alerts } = await supabase.from("admin_alerts")
+  .select("id, created_at, message, recent_share, baseline_share")
+  .is("acknowledged_at", null).order("created_at", { ascending: false });     // show as a banner
+await supabase.from("admin_alerts")
+  .update({ acknowledged_at: new Date().toISOString(), acknowledged_by: userId }).eq("id", alert.id);  // dismiss
+const { data: status } = await supabase.rpc("dashboard_unverified_status");  // current numbers, for a small chart
+```
+Admins can read alerts and acknowledge them (only those two columns). Nobody can create, change or delete them
+from a browser.
+
 ### 5.6 Limits
 - The live site saves nothing until the server's secret key is set on Render.
 - Grade and difficulty have no agreed definitions yet; they're the AI's own judgement.

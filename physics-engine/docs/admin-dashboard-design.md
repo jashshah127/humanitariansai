@@ -66,6 +66,8 @@ same kind of problem, appearing most often**:
 | `dashboard_most_asked(from, to, limit)` | Top problems by formula card (v1) | Section 2 |
 | `dashboard_most_asked_by_meaning(from, to, limit, min_similarity, max_rows)` | Top groups of near-duplicate problems (v2): each problem in one group, one example per group | Section 2 |
 | `dashboard_trend(bucket, from, to)` | Counts per day or week, split by badge | Section 5 |
+| `dashboard_export(from, to)` | Every number above as one table; CSV with `Accept: text/csv` | Section 6 |
+| `admin_alerts` + hourly `check_unverified_spike()`; `dashboard_unverified_status()` | Unverified-spike alerts (24 h vs 14 days, +20 points, at least 10 problems) | Section 7 |
 
 Rules for all of them: admins only; return counts, never problem text (the history page is where text is read);
 validated inputs (a fixed list of dimensions and buckets); tests through the real API as admin, user and signed-out
