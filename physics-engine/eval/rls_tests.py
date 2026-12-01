@@ -530,6 +530,41 @@ def most_asked_by_meaning_tests(alice, admin):
     check("normal user is refused (42501)", groups({}, a_tok), (403, "42501"))
 
 
+def trend_tests(alice, admin):
+    """dashboard_trend: one row per day or week, split by badge, empty periods included as zeros,
+    weeks starting Monday; inputs validated; admins only. Rows sit on fixed past days in March."""
+    print("\nproblems over time (trend)")
+    (a_tok, _), (adm_tok, _) = alice, admin
+    rows = [("verified", "2026-03-02T10:00:00Z"), ("verified", "2026-03-02T15:00:00Z"),
+            ("unverified", "2026-03-02T16:00:00Z"),                          # Mon 2 Mar
+            ("needs_review", "2026-03-04T09:00:00Z"),                        # Wed 4 Mar (Tue 3 is empty)
+            ("verified", "2026-03-09T11:00:00Z")]                            # Mon 9 Mar: next week
+    for v, at in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "verification": v, "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the trend test rows", st, 201)
+            return
+
+    def trend(body, tok=adm_tok):
+        st, d = call("POST", "/rest/v1/rpc/dashboard_trend", tok, body)
+        return st, ([(r["period_start"][:10], r["total"], r["verified"], r["needs_review"], r["unverified"])
+                     for r in d] if st == 200 else code(d))
+
+    check("by day: every day in range, the empty day as zeros",
+          trend({"p_bucket": "day", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-05T00:00:00Z"}),
+          (200, [("2026-03-02", 3, 2, 0, 1), ("2026-03-03", 0, 0, 0, 0), ("2026-03-04", 1, 0, 1, 0)]))
+    check("by week: weeks start Monday",
+          trend({"p_bucket": "week", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-16T00:00:00Z"}),
+          (200, [("2026-03-02", 4, 2, 1, 1), ("2026-03-09", 1, 1, 0, 0)]))
+    check("unknown bucket is refused (22023)",
+          trend({"p_bucket": "hour", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-03T00:00:00Z"}), (400, "22023"))
+    check("range over 400 days is refused (22023)",
+          trend({"p_bucket": "day", "p_from": "2025-01-01T00:00:00Z", "p_to": "2026-03-03T00:00:00Z"}), (400, "22023"))
+    check("normal user is refused (42501)",
+          trend({"p_bucket": "day", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-03T00:00:00Z"}, a_tok),
+          (403, "42501"))
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -652,6 +687,7 @@ if __name__ == "__main__":
         backfill_tests()
         similar_tests(alice, admin)
         most_asked_by_meaning_tests(alice, admin)
+        trend_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
