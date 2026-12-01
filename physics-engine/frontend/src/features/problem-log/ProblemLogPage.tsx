@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { DIFFICULTY_LABELS, GRADE_LABELS, problemLogStore } from "../../api/problemLog.ts";
 import type { LogEntry, ProblemLogStore } from "../../api/problemLog.ts";
 import { VerificationBadge } from "../../design/components/Badge.tsx";
@@ -9,7 +9,14 @@ import { DEFAULT_LABELS, VERIFICATION_STATES } from "../../design/components/ver
 import type { VerificationState } from "../../design/components/verification.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
 import { formatHour, preview } from "./display.ts";
-import { ALL, filterLog, NO_LOG_FILTERS, UNTAGGED } from "./filterLog.ts";
+import {
+  ALL,
+  filterLog,
+  filtersFromParams,
+  filtersToParams,
+  NO_LOG_FILTERS,
+  UNTAGGED,
+} from "./filterLog.ts";
 import type { LogFilters } from "./filterLog.ts";
 import styles from "./problemLog.module.css";
 
@@ -27,8 +34,13 @@ type Load = { status: "loading" } | { status: "error" } | { status: "ready"; row
 function LogList({ store }: { store: ProblemLogStore }) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [filters, setFilters] = useState<LogFilters>(NO_LOG_FILTERS);
-  const set = (patch: Partial<LogFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  // Filters live in the address bar (?q=&review=&topic=&verification=), so a filtered view
+  // can be bookmarked, shared, or opened from a chart on the admin dashboard.
+  // `replace`: typing in Search must not add a history entry per keystroke.
+  const [params, setParams] = useSearchParams();
+  const filters = filtersFromParams(params);
+  const setFilters = (next: LogFilters) => setParams(filtersToParams(next), { replace: true });
+  const set = (patch: Partial<LogFilters>) => setFilters({ ...filters, ...patch });
 
   useEffect(() => {
     let live = true;
@@ -49,7 +61,12 @@ function LogList({ store }: { store: ProblemLogStore }) {
   const rows = load.status === "ready" ? load.rows : [];
   const shown = filterLog(rows, filters);
   const flagged = rows.filter((r) => r.needs_review).length;
-  const topics = [...new Set(rows.map((r) => r.topic).filter((t): t is string => !!t))].sort();
+  // A topic from a link stays selectable even if no loaded row has it, so the page shows
+  // "No problems match" instead of silently dropping the filter.
+  const linkedTopic = filters.topic !== ALL && filters.topic !== UNTAGGED ? [filters.topic] : [];
+  const topics = [
+    ...new Set([...rows.map((r) => r.topic).filter((t): t is string => !!t), ...linkedTopic]),
+  ].sort();
 
   return (
     <main className={styles.page}>

@@ -199,6 +199,25 @@ def _explain(card, solution):
             f"not from language-model arithmetic. Verification: {check_text}.")
 
 
+def review_reasons(solution, parsed):
+    """Why a single-card answer must NOT carry the Verified badge, or [] if it may.
+
+    1. The engine's own checks (residual, positivity, independent path) did not all pass.
+    2. The parse found things it could not map to engine variables (a second ball, a
+       second charge...). A card that ignores them may be answering a different problem:
+       benchmark problem 1565 asked for the distance between two launch points, and the
+       projectile card answered one ball's range instead.
+    """
+    reasons = []
+    if solution.get("status") != "solved":
+        reasons.append("the engine's own checks did not all pass")
+    unrecognized = (parsed.get("normalization") or {}).get("unrecognized") or []
+    if unrecognized:
+        reasons.append("the problem mentions quantities the engine could not place: "
+                       + ", ".join(str(u) for u in unrecognized))
+    return reasons
+
+
 class PhysicsEngineMode:
     """Entry point Medhavy calls when the toggle is on.
 
@@ -249,6 +268,11 @@ class PhysicsEngineMode:
         self.log.emit("route.decided", problem_id=problem_id, route=route)
 
         status, badge, needs_llm = _ROUTE_MAP[route]
+        reasons = review_reasons(solution, parsed) if route == "deterministic_script" else []
+        if reasons:
+            # The answer is still shown, but never under a Verified badge.
+            status = Verification.NEEDS_REVIEW
+            badge = "Needs review - check the setup before trusting this answer"
         elapsed = (time.perf_counter() - started) * 1000
 
         # ---- Render
@@ -258,7 +282,9 @@ class PhysicsEngineMode:
             resp = PhysicsModeResponse(
                 verification=status, badge=badge, needs_llm_completion=needs_llm,
                 answer=solution["final_answer"],
-                explanation=_explain(card, solution),
+                explanation=(_explain(card, solution) if not reasons else
+                             _explain(card, solution) + " Not marked verified because "
+                             + "; and ".join(reasons) + "."),
                 formula_used=card.name,
                 assumptions=solution["plan"]["assumptions"],
                 sources=parsed["sources"],

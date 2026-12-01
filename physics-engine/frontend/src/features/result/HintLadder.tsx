@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/components/Button.tsx";
+import { MathText } from "./MathText.tsx";
 import styles from "./result.module.css";
 
 // Contract: an ordered ladder, each rung revealing more, answer last. One at a time.
@@ -27,7 +28,7 @@ export function HintLadder({ hints }: { hints: string[] }) {
           const newest = i === shown - 1;
           return (
             <li key={i} ref={newest ? newestRef : undefined} tabIndex={newest ? -1 : undefined}>
-              {hint}
+              <MathText text={hint} />
             </li>
           );
         })}

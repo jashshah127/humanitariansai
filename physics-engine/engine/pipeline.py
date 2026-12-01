@@ -116,6 +116,76 @@ def plan(card, knowns):
             "closure": "solvable", "reason": None}
 
 
+def partial_closure(card, knowns, wanted):
+    """When a card is missing some inputs, can the ASKED unknowns still be computed?
+
+    A card lists every input any of its outputs needs. A problem asking only for the
+    wavelength of y = A sin(kx - wt) gives k but not w; the card's full list would demand
+    both and decline, although wavelength = 2*pi/k never uses w. This reads the card's
+    cached symbolic solution and checks which inputs each asked unknown actually uses.
+
+    Returns (answerable_unknowns, missing_inputs), or None when it does not apply:
+    nothing is missing, the card does not solve for any asked unknown, an asked unknown
+    needs a missing input, or the card has several solution branches (kept as a decline,
+    because picking a branch without all inputs is not safe).
+
+    Deterministic: it uses only the card's own equations. Nothing here is guessed."""
+    missing = [k for k in card.required_knowns if k not in knowns]
+    asked = [u for u in wanted if u in card.solves_for]
+    if not missing or not asked:
+        return None
+    _, simplified, _ = symbolic_solution(card)
+    if not simplified or len(simplified) != 1:
+        return None
+    exprs = simplified[0]
+    for u in asked:
+        expr = exprs.get(u)
+        if expr is None or {str(s) for s in expr.free_symbols} & set(missing):
+            return None
+    return asked, missing
+
+
+def _solve_and_verify_partial(card, knowns, asked, missing):
+    """Solve a card with its unneeded inputs left as symbols, then keep only the asked
+    unknowns. Those come out as plain numbers (when the inputs are numbers), because
+    partial_closure() proved they do not depend on the missing inputs."""
+    extended = dict(knowns)
+    extended.update({m: sp.Symbol(m) for m in missing})
+    solved, solve_stage, verify_result = _solve_and_verify(card, extended)
+    numeric_inputs = all(_is_numeric(v) for v in knowns.values())
+
+    answer = {}
+    for u in asked:
+        v = solved[u]
+        answer[u] = float(sp.N(v)) if numeric_inputs else v
+
+    # verify() ran in symbolic mode (the missing inputs are symbols), so it skipped the
+    # positivity check. Run it here for the asked unknowns, which do have values.
+    positivity_failed = [u for u in asked if numeric_inputs and u in card.must_be_positive
+                         and answer[u] <= 0]
+
+    keep = set(asked)
+    solve_stage = dict(solve_stage)
+    solve_stage["solved_values"] = {k: (v if isinstance(v, (int, float)) else str(v))
+                                    for k, v in answer.items()}
+    solve_stage["symbolic_answer"] = {k: v for k, v in solve_stage["symbolic_answer"].items()
+                                      if k in keep}
+    solve_stage["symbolic_answer_latex"] = {k: v for k, v in
+                                            solve_stage["symbolic_answer_latex"].items()
+                                            if k in keep}
+    solve_stage["partial"] = (f"answered {asked} only; inputs {missing} were not given "
+                              f"and are not needed for these")
+    verify_result = dict(verify_result)
+    verify_result["positivity_check_asked"] = (
+        {"ok": not positivity_failed,
+         "detail": [f"{u} = {answer[u]:.4g} {'FAILED positivity check' if u in positivity_failed else '> 0 OK'}"
+                    for u in asked if u in card.must_be_positive and numeric_inputs]}
+        if any(u in card.must_be_positive for u in asked) else None)
+    if positivity_failed:
+        verify_result["status"] = "flagged"
+    return answer, solve_stage, verify_result
+
+
 def _is_numeric(v):
     """Is this known an actual number, or a symbol standing in for one?"""
     if isinstance(v, (int, float)):
@@ -311,6 +381,55 @@ def solve_physics_problem(problem_id, raw_text, knowns, unknowns, topic_hint=Non
             closing.append((card, plan_result))
 
     if not closing:
+        # No card closes with everything it lists. Before declining, check whether a card
+        # can still answer just the asked unknowns without its missing inputs. This only
+        # runs where the engine used to decline, so every problem it already answered is
+        # answered exactly as before.
+        partials = [(card, pc) for card in candidates
+                    for pc in [partial_closure(card, knowns, unknowns)] if pc]
+        if len(partials) == 1:
+            card, (asked, missing) = partials[0]
+            answer, solve_stage, verify_result = _solve_and_verify_partial(
+                card, knowns, asked, missing)
+            plan_result = {"matched_card": card.id, "assumptions": [card.applicability],
+                           "closure": "solvable (partial)",
+                           "reason": f"asked unknowns {asked} do not need missing inputs {missing}"}
+            return solution_object(
+                problem_id, raw_text,
+                parse_stage={"knowns": knowns, "unknowns": unknowns},
+                retrieve_stage={"candidates_considered": [c.id for c in candidates],
+                                "matched": card.id,
+                                "other_attempts": [a for a in attempts if a["card_id"] != card.id]},
+                plan_stage=plan_result,
+                solve_stage=solve_stage,
+                verify_stage=verify_result,
+                final_answer={k: (v if isinstance(v, (int, float)) else str(v))
+                              for k, v in answer.items()},
+                status="solved" if verify_result["status"] == "verified" else "solved — flagged for review",
+                route="deterministic_script",
+            )
+        if len(partials) > 1:
+            # Several cards could answer partially: same rule as full closure -- report
+            # every answer and ask for arbitration rather than picking one.
+            per_candidate = []
+            for card, (asked, missing) in partials:
+                answer, _, verify_result = _solve_and_verify_partial(card, knowns, asked, missing)
+                per_candidate.append({"card_id": card.id, "card_name": card.name,
+                                      "final_answer": answer,
+                                      "verify_status": verify_result["status"]})
+            return solution_object(
+                problem_id, raw_text,
+                parse_stage={"knowns": knowns, "unknowns": unknowns},
+                retrieve_stage={"candidates_considered": [c.id for c in candidates],
+                                "multiple_matched": [c.id for c, _ in partials]},
+                plan_stage={"closure": "solvable (partial) — but ambiguous", "attempts": attempts},
+                solve_stage={"per_candidate_results": per_candidate},
+                verify_stage={"disagreement_on_shared_unknowns":
+                              "several cards answer the asked unknowns without all their inputs"},
+                final_answer=None,
+                status="needs_llm_arbitration",
+                route="ambiguous_multiple_deterministic_paths",
+            )
         return solution_object(
             problem_id, raw_text,
             parse_stage={"knowns": knowns, "unknowns": unknowns},

@@ -16,4 +16,12 @@ describe("HintLadder", () => {
     expect(container.querySelectorAll("li")).toHaveLength(3);
     expect(view.queryByRole("button")).toBeNull();
   });
+
+  it("renders the math in a hint instead of showing the $ signs", () => {
+    const { container } = render(
+      <HintLadder hints={["The relationship you need: $f = \\frac{\\omega}{2 \\pi}$"]} />,
+    );
+    expect(container.querySelector(".katex")).not.toBeNull();
+    expect(container.textContent).not.toContain("$");
+  });
 });
