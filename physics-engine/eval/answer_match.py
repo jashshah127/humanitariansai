@@ -224,6 +224,27 @@ def values_close(a, b, rel_tol=2e-2):
     return abs(a - b) / abs(b) < rel_tol
 
 
+def _best_pairing(gt_nums, eng):
+    """Largest set of (gt_index, eng_index) pairs that are within tolerance, with each
+    engine value and each expected value used at most once (augmenting-path matching;
+    the lists here are a handful of numbers, so this is instant)."""
+    owner = [None] * len(eng)   # eng index -> gt index currently paired with it
+
+    def assign(gi, seen):
+        for ei, e in enumerate(eng):
+            if ei in seen or not values_close(e, gt_nums[gi]):
+                continue
+            seen.add(ei)
+            if owner[ei] is None or assign(owner[ei], seen):
+                owner[ei] = gi
+                return True
+        return False
+
+    for gi in range(len(gt_nums)):
+        assign(gi, set())
+    return sorted((gi, ei) for ei, gi in enumerate(owner) if gi is not None)
+
+
 def compare(engine_values, ground_truth_raw, answer_type=None, unit=None):
     """engine_values: list of floats the engine produced.
     ground_truth_raw: the benchmark's raw answer string (boxed LaTeX).
@@ -271,14 +292,13 @@ def compare(engine_values, ground_truth_raw, answer_type=None, unit=None):
         return Verdict.MISMATCH, "engine produced no value"
 
     # Any-order matching: the engine may return quantities in a different order than
-    # the benchmark lists them, which is not an error.
-    unmatched = list(gt_nums)
-    hits = []
-    for g in list(unmatched):
-        found = next((e for e in eng if values_close(e, g)), None)
-        if found is not None:
-            hits.append((g, found))
-            unmatched.remove(g)
+    # the benchmark lists them, which is not an error. Each engine value may be used
+    # for at most ONE expected value (else one number could "match" two answers), and
+    # we take the pairing that matches the most values (first-come pairing can miss it).
+    pairs = _best_pairing(gt_nums, eng)
+    hits = [(gt_nums[gi], eng[ei]) for gi, ei in pairs]
+    matched_gt = {gi for gi, _ in pairs}
+    unmatched = [g for gi, g in enumerate(gt_nums) if gi not in matched_gt]
     if not unmatched:
         return Verdict.MATCH, f"all {len(hits)} value(s) matched within tolerance{unit_note}"
     return Verdict.MISMATCH, (f"matched {len(hits)}/{len(gt_nums)}; "

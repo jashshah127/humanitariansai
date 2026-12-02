@@ -869,6 +869,48 @@ def static_serving_rules():
     return True, "text gzipped when accepted; assets cached a year; index.html rechecked; HEAD has no body"
 
 
+def glossary_name_fixes():
+    """Names the parser may send land on the right variable: plain "period" is an oscillation
+    or wave period, "volume" reaches the gas cards, no GLOSSARY key is defined twice (a second
+    key silently replaces the first), thermo units are right, and symbolic answers on the
+    ambiguous route no longer crash."""
+    import ast
+    import sympy as sp
+    from variable_glossary import GLOSSARY, normalize_name
+    from pipeline import solve_physics_problem
+
+    src = open(os.path.join(HERE, "..", "engine", "variable_glossary.py"), encoding="utf-8").read()
+    dupes = None
+    for node in ast.walk(ast.parse(src)):
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
+                and any(getattr(t, "id", None) == "GLOSSARY" for t in node.targets)):
+            keys = [k.value for k in node.value.keys if isinstance(k, ast.Constant)]
+            dupes = sorted({k for k in keys if keys.count(k) > 1})
+    name = lambda alias: normalize_name(alias)[0]
+    cases = {
+        "GLOSSARY found, no key defined twice": (dupes, []),
+        "period -> T_period": (name("period"), "T_period"),
+        "time_period -> T_period": (name("time_period"), "T_period"),
+        "orbital_period stays T": (name("orbital_period"), "T"),
+        "volume -> V": (name("volume"), "V"),
+        "voltage -> V": (name("voltage"), "V"),
+        "thermo units": ((GLOSSARY["c_specific"]["unit"], GLOSSARY["L_latent"]["unit"],
+                          GLOSSARY["R_gas"]["unit"]), ("J/(kg*K)", "J/kg", "J/(mol*K)")),
+    }
+    spring = solve_physics_problem("p", "spring", {"m": 2, "k": 50}, [name("period")])
+    cases["spring asked for 'period' solves"] = (spring["route"], "deterministic_script")
+    syms = {n: sp.Symbol(n) for n in ("v0", "a", "t", "m", "k", "x")}
+    amb = solve_physics_problem("p", "symbolic, two formulas fit", syms, ["v"])
+    cases["symbolic answers on the ambiguous route don't crash"] = (
+        amb["route"], "ambiguous_multiple_deterministic_paths")
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("period -> T_period; volume and voltage -> V (one entry); no duplicate keys; "
+                  "thermo units fixed; symbolic ambiguity reported, not crashed")
+
+
 def identity_scoping_enforced():
     from event_log import EventLog, ScopeViolation
     log = EventLog()
@@ -948,6 +990,27 @@ def review_badge_rules():
     return True, "clean parse -> Verified; unplaced quantity -> Needs review with the answer shown"
 
 
+def doppler_sign_review():
+    """Doppler with a moving source/observer: the sign is the parse's toward/away choice,
+    so the answer is shown under Needs review. Both at rest: Verified."""
+    import json as _json
+    from physics_mode import PhysicsEngineMode
+
+    def run(knowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": ["f_observed"],
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve("ci", "s1")
+
+    base = {"f_source": 1000, "v_sound": 330, "v_observer": 0}
+    moving = run({**base, "v_source": -1})
+    if moving.verification != "needs_review" or moving.answer is None:
+        return False, f"moving source shown as {moving.verification}, answer {moving.answer}"
+    still = run({**base, "v_source": 0})
+    if still.verification != "verified":
+        return False, f"source at rest not verified: {still.verification}"
+    return True, "moving source -> Needs review with answer shown; both at rest -> Verified"
+
+
 def benchmark_scoring_rules():
     """Scoring converts benchmark units to SI and reads degree/percent answers."""
     from answer_match import compare, to_number, Verdict
@@ -959,7 +1022,14 @@ def benchmark_scoring_rules():
         return False, "0.4 vs 40% not scored as a match"
     if to_number(r"29^{\circ}") != 29.0:
         return False, "degree answer not readable"
-    return True, "cm/% converted to SI; wrong answers still wrong; degrees readable"
+    # One engine value must not match two expected values (failed on the old code).
+    if compare([5.0], r"\boxed{5, 5.05}", "NV, NV")[0] != Verdict.MISMATCH:
+        return False, "one engine value matched two expected values"
+    # Best pairing, not first-come: 10<->9.9 and 10.3<->10.1 both fit.
+    if compare([10.1, 9.9], r"\boxed{10, 10.3}", "NV, NV")[0] != Verdict.MATCH:
+        return False, "first-come pairing missed a valid any-order match"
+    return True, ("cm/% converted to SI; wrong answers still wrong; degrees readable; "
+                  "each engine value used once; best pairing")
 
 
 def phase1_end_to_end():
@@ -986,8 +1056,10 @@ if __name__ == "__main__":
     check("partial closure", partial_closure_rules)
     check("book-checked cards", book_checked_cards)
     check("review badge rules", review_badge_rules)
+    check("Doppler sign -> Needs review", doppler_sign_review)
     check("benchmark scoring units", benchmark_scoring_rules)
     check("glossary covers every card variable", glossary_covers_cards)
+    check("glossary name fixes", glossary_name_fixes)
     check("identity scoping enforced", identity_scoping_enforced)
     print("\nPhase 2 invariants")
     check("grade mode", grade_mode_works)

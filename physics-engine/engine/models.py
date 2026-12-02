@@ -26,6 +26,9 @@ class FormulaCard:
     output_units: dict          # symbol name (str) -> unit string, e.g. {"v": "m/s"}
     pitfalls: str
     must_be_positive: list = field(default_factory=list)   # symbol names that should be > 0 physically
+    # Knowns whose SIGN is a direction the parse chose (toward/away). The engine cannot
+    # check that choice, so a nonzero value sends the answer to Needs review.
+    sign_from_parse: list = field(default_factory=list)
     verify_fn: Optional[Callable] = None
     # verify_fn signature: (knowns: dict, solved: dict) -> (bool, str)
 

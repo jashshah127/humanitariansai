@@ -589,6 +589,7 @@ WAVE006 = FormulaCard(
     pitfalls="Sign convention is the whole problem here. Approaching raises the pitch, "
              "receding lowers it -- check the answer against that before trusting it.",
     must_be_positive=['f_observed'],
+    sign_from_parse=['v_observer', 'v_source'],
 )
 
 

@@ -344,6 +344,28 @@ def _solve_and_verify(card, knowns):
     return solved, solve_stage, verify_result
 
 
+def _values_differ(values, tol=1e-6):
+    """True if the candidates' answers for one unknown disagree. Numbers: by tolerance.
+    Symbolic answers (a problem stated in symbols): by simplifying their difference. Anything
+    that can't be decided counts as a disagreement -- the safe side, since this route already
+    withholds the answer and only reports the candidates. (Before Dec 2026, symbolic answers
+    crashed here: max() can't compare two expressions.)"""
+    vals = list(values)
+    try:
+        nums = [float(v) for v in vals]
+        return max(nums) - min(nums) > tol
+    except (TypeError, ValueError):
+        pass
+    first = vals[0]
+    for v in vals[1:]:
+        try:
+            if sp.simplify(sp.sympify(v) - sp.sympify(first)) != 0:
+                return True
+        except (sp.SympifyError, TypeError):
+            return True
+    return False
+
+
 def solve_physics_problem(problem_id, raw_text, knowns, unknowns, topic_hint=None):
     """The single entry point — this is what gets exposed as the tool. V2: makes the
     script-vs-LLM decision an explicit, inspectable `route` instead of leaving it implicit.
@@ -472,7 +494,7 @@ def solve_physics_problem(problem_id, raw_text, knowns, unknowns, topic_hint=Non
     disagreement = {}
     for k in shared_keys:
         vals = {pc["card_id"]: pc["final_answer"][k] for pc in per_candidate}
-        if max(vals.values()) - min(vals.values()) > 1e-6:
+        if _values_differ(vals.values()):
             disagreement[k] = vals
 
     return solution_object(

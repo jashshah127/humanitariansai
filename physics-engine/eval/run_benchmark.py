@@ -509,10 +509,15 @@ def full_run(subjects, limit, llm, provider, out_path, ids=None, cache=None,
                     # (wavelength, frequency, speed, period); matching the truth against
                     # any of them would let a coincidence count as a correct answer.
                     asked = [u for u in (parsed.get("unknowns") or []) if u in sol["final_answer"]]
-                    values = ([sol["final_answer"][u] for u in asked] if asked
-                              else list(sol["final_answer"].values()))
-                    verdict, detail = compare(values, row["answers"], row["answer_type"],
-                                              unit=row.get("unit"))
+                    if asked:
+                        values = [sol["final_answer"][u] for u in asked]
+                        verdict, detail = compare(values, row["answers"], row["answer_type"],
+                                                  unit=row.get("unit"))
+                    else:
+                        # Nothing the parse asked for is among the card's outputs. Scoring
+                        # against every output would let a coincidence count as correct.
+                        verdict = Verdict.NOT_COMPARABLE
+                        detail = "no asked unknown among the card's outputs; not scored"
                 outcome = {Verdict.MATCH: Outcome.MATCH,
                            Verdict.MISMATCH: Outcome.MISMATCH}.get(verdict, Outcome.NOT_COMPARED)
                 # Same rule as the live app: an answer the app would show under Needs review

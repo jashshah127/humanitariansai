@@ -46,9 +46,13 @@ AUTO_INJECT = {"g", "G", "k_e", "epsilon_0", "mu_0"}
 # ---------------------------------------------------------------------------
 GLOSSARY = {
     # --- kinematics
-    "v0":       dict(desc="initial speed / velocity at t=0", unit="m/s",
+    "v0":       dict(desc="initial speed in a motion-over-time problem (kinematics, projectiles): "
+                          "the speed at t=0, BEFORE the object speeds up, slows down or is launched",
+                     unit="m/s",
                      aliases=["initial_velocity", "initial_speed", "u", "vi", "v_initial", "v_0"]),
-    "v":        dict(desc="final or instantaneous speed", unit="m/s",
+    "v":        dict(desc="speed of a moving object or particle, e.g. a charge entering a field "
+                          "or a satellite in orbit; in kinematics, the final or instantaneous speed",
+                     unit="m/s",
                      aliases=["final_velocity", "final_speed", "vf", "v_final", "speed"]),
     "a":        dict(desc="linear acceleration", unit="m/s^2",
                      aliases=["acceleration", "accel", "linear_acceleration"]),
@@ -89,8 +93,9 @@ GLOSSARY = {
                           "PERIOD (s) in orbit and magnetic-field problems -- read which from "
                           "the problem",
                      unit="N or s",
-                     aliases=["tension", "string_tension", "period", "orbital_period",
-                              "cyclotron_period", "time_period"]),
+                     # Plain "period" / "time_period" belong to T_period (oscillations and
+                     # waves, the bigger topic); a T alias would win and send them here.
+                     aliases=["tension", "string_tension", "orbital_period", "cyclotron_period"]),
     "M":        dict(desc="mass of an extended body (disk, sphere, planet)", unit="kg",
                      aliases=["body_mass", "planet_mass", "central_mass"]),
 
@@ -196,12 +201,9 @@ GLOSSARY = {
                        aliases=["temperature_change", "dT", "temp_change"]),
     "P":          dict(desc="pressure", unit="Pa",
                        aliases=["pressure", "p_pressure"]),
-    "V":          dict(desc="volume (thermo). NOTE: V also means voltage in the circuit "
-                            "cards -- read which from the problem", unit="m^3",
-                       aliases=["volume", "vol"]),
     "n_moles":    dict(desc="amount of substance in moles", unit="dimensionless",
                        aliases=["moles", "n_mol", "amount", "num_moles"]),
-    "R_gas":      dict(desc="universal gas constant, 8.314 J/(mol*K)", unit="J/K",
+    "R_gas":      dict(desc="universal gas constant, 8.314 J/(mol*K)", unit="J/(mol*K)",
                        aliases=["gas_constant", "R_universal", "ideal_gas_constant"]),
     "Q_heat":     dict(desc="heat energy transferred", unit="J",
                        aliases=["heat", "Q", "thermal_energy", "heat_energy"]),
@@ -211,10 +213,10 @@ GLOSSARY = {
                        aliases=["internal_energy_change", "dU", "delta_internal_energy"]),
     "delta_S":    dict(desc="change in entropy", unit="J/K",
                        aliases=["entropy_change", "dS"]),
-    "c_specific": dict(desc="specific heat capacity", unit="J/K",
+    "c_specific": dict(desc="specific heat capacity", unit="J/(kg*K)",
                        aliases=["specific_heat", "heat_capacity", "c_heat", "specific_heat_capacity"]),
     "L_latent":   dict(desc="latent heat (fusion for melting, vaporization for boiling)",
-                       unit="J", aliases=["latent_heat", "L_fusion", "L_vaporization", "latent"]),
+                       unit="J/kg", aliases=["latent_heat", "L_fusion", "L_vaporization", "latent"]),
     "efficiency": dict(desc="thermal efficiency, between 0 and 1", unit="dimensionless",
                        aliases=["eff", "thermal_efficiency", "carnot_efficiency"]),
 
@@ -249,8 +251,14 @@ GLOSSARY = {
     "R1":       dict(desc="first resistance", unit="ohm", aliases=["resistance1", "R_1"]),
     "R2":       dict(desc="second resistance", unit="ohm", aliases=["resistance2", "R_2"]),
     "R3":       dict(desc="third resistance", unit="ohm", aliases=["resistance3", "R_3"]),
-    "V":        dict(desc="source voltage / EMF of the supply", unit="V",
-                     aliases=["voltage", "emf_source", "V_source", "battery_voltage"]),
+    # ONE entry for both meanings: a second "V" key would silently replace the first
+    # (that hid "volume" from the parser until Dec 2026). Cards tell them apart by what
+    # else they need (resistors vs pressure and moles).
+    "V":        dict(desc="source VOLTAGE / EMF (V) in circuit problems, OR gas VOLUME (m^3) "
+                          "in thermodynamics problems -- read which from the problem",
+                     unit="V or m^3",
+                     aliases=["voltage", "emf_source", "V_source", "battery_voltage",
+                              "volume", "vol"]),
     "V0":       dict(desc="battery voltage in an RC circuit", unit="V",
                      aliases=["V_battery", "V_supply", "V_0"]),
     "C":        dict(desc="capacitance", unit="F", aliases=["capacitance", "cap"]),

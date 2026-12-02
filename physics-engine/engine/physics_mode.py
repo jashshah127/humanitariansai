@@ -215,6 +215,27 @@ def review_reasons(solution, parsed):
     if unrecognized:
         reasons.append("the problem mentions quantities the engine could not place: "
                        + ", ".join(str(u) for u in unrecognized))
+    # 3. A direction (sign) the parse chose, e.g. Doppler toward/away. A wrong sign gives
+    #    a confident wrong answer, and a small speed hides inside the 2% benchmark
+    #    tolerance, so the benchmark cannot catch it either.
+    from formula_kb import ALL_CARDS
+    card_id = (solution.get("retrieve") or {}).get("matched")
+    card = next((c for c in ALL_CARDS if c.id == card_id), None)
+    if card is not None and card.sign_from_parse:
+        knowns = parsed.get("knowns") or {}
+
+        def _nonzero(v):
+            if v is None:
+                return False
+            try:
+                return float(v) != 0
+            except (TypeError, ValueError):
+                return True   # symbolic value: its sign is still the parse's choice
+
+        judged = [n for n in card.sign_from_parse if _nonzero(knowns.get(n))]
+        if judged:
+            reasons.append("the direction (sign) of " + ", ".join(judged)
+                           + " was read by the language model; the engine cannot check it")
     return reasons
 
 

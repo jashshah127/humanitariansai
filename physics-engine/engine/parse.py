@@ -136,9 +136,15 @@ class GeminiLLM:
     this provider at anything student-linked. Use a paid tier or a local model for that.
     """
 
-    def __init__(self, model="gemini-3.6-flash", min_interval=6.5):
+    def __init__(self, model="gemini-3.6-flash", min_interval=None):
+        import os
         self.model = model
-        self.min_interval = min_interval   # ~9 req/min, under the 10 RPM free-tier floor
+        # AI Studio free tier for gemini-3.6-flash is 5 requests/minute (checked Dec 2026).
+        # Benchmark runs should set GEMINI_MIN_INTERVAL=13 (about 4.6/min). The default
+        # stays 6.5 so the live server's behavior is unchanged until that is decided.
+        if min_interval is None:
+            min_interval = float(os.environ.get("GEMINI_MIN_INTERVAL", "6.5"))
+        self.min_interval = min_interval
         self._last = 0.0
 
     def __call__(self, prompt):
@@ -172,21 +178,31 @@ class GeminiLLM:
             "Content-Type": "application/json",
             "X-goog-api-key": key,
         })
+        # Backoff base in seconds. Default 1 gives waits of 1, 2, 4 s (live server,
+        # unchanged). Benchmark runs set GEMINI_RETRY_BASE=20 for 20, 40, 80 s, so
+        # retries stay under the free tier's 5 requests/minute.
+        retry_base = float(os.environ.get("GEMINI_RETRY_BASE", "1"))
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     data = _json.loads(r.read())
                 return data["candidates"][0]["content"]["parts"][0]["text"]
             except Exception as e:
-                detail = ""
+                body_text = ""
                 if hasattr(e, "read"):
                     try:
-                        detail = e.read().decode()[:300]
+                        body_text = e.read().decode()
                     except Exception:
                         pass
+                detail = body_text[:300]
+                # Daily quota used up: no retry can succeed today, and retries may
+                # still count against the limit. Stop at once.
+                if getattr(e, "code", None) == 429 and "PerDay" in body_text:
+                    raise ParseError(f"Gemini daily quota used up: {e} {detail}")
                 if attempt == 3:
                     raise ParseError(f"Gemini call failed after retries: {e} {detail}")
-                time.sleep(2 ** attempt)   # backoff on 429 / transient errors
+                time.sleep(retry_base * 2 ** attempt)   # backoff on 429 / 503
+                self._last = time.time()
 
 
 class OllamaLLM:
