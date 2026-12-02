@@ -838,6 +838,69 @@ def similar_search_rules():
                   "42501->403, 22023->400, outages->503; inputs validated")
 
 
+def similar_route_order():
+    """POST /similar checks admin BEFORE the rate limiter and the embedding call: a non-admin
+    is refused without spending limiter budget or AI quota. Drives the real request handler
+    with fake Supabase replies and a counting limiter and search."""
+    import io
+    import json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+    import similar_search
+    import supabase_auth
+
+    state = {"role": "user", "profile_status": 200, "limiter": 0, "search": 0}
+
+    def fake_fetch(url, headers, timeout):
+        if url.endswith("/auth/v1/user"):
+            return 200, b'{"id": "u1", "email": "a@test.dev"}'
+        if "/rest/v1/profiles" in url:
+            if state["profile_status"] != 200:
+                return state["profile_status"], b"{}"
+            return 200, json.dumps([{"role": state["role"]}]).encode()
+        return 404, b"{}"
+
+    class Limiter:
+        def allow(self):
+            state["limiter"] += 1
+            return True, 0
+
+    def fake_search(token, text, limit, min_similarity, **kw):
+        state["search"] += 1
+        return [{"id": "x", "similarity": 0.9}]
+
+    def post(auth):
+        h = server.Handler.__new__(server.Handler)
+        body = json.dumps({"query": "two masses over a pulley"}).encode()
+        h.path, h.rfile = "/similar", io.BytesIO(body)
+        h.headers = {"Content-Length": str(len(body)), **({"Authorization": auth} if auth else {})}
+        sent = {}
+        h._send = lambda code, payload, *a: sent.update(code=code)
+        h.do_POST()
+        return sent.get("code")
+
+    saved = (supabase_auth._urllib_fetch, server._gemini_limiter, similar_search.search)
+    supabase_auth._urllib_fetch, server._gemini_limiter, similar_search.search = fake_fetch, Limiter(), fake_search
+    cases = {}
+    try:
+        with _EnvPatch(SUPABASE_URL="http://supabase.test", SUPABASE_PUBLISHABLE_KEY="pk", JWT_SECRET="ci-secret"):
+            def run(label, auth, want, **st):
+                state.update(limiter=0, search=0, **st)
+                cases[label] = ((post(auth), state["limiter"], state["search"]), want)
+            run("non-admin: 403, no limiter, no embed", "Bearer supabase-token", (403, 0, 0), role="user", profile_status=200)
+            run("role lookup down: 503, no limiter, no embed", "Bearer supabase-token", (503, 0, 0), profile_status=500)
+            run("admin: limiter then search, 200", "Bearer supabase-token", (200, 1, 1), role="admin", profile_status=200)
+            from jwt_auth import create_token
+            run("minted token: 403, no limiter", f"Bearer {create_token({'sub': 'ci'}, expires_in=60)}", (403, 0, 0))
+            run("no token: 401, no limiter", None, (401, 0, 0))
+    finally:
+        supabase_auth._urllib_fetch, server._gemini_limiter, similar_search.search = saved
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "admin checked before the limiter and the embed call; non-admin/minted/no token refused for free"
+
+
 def model_settings():
     """GEMINI_PARSE_MODEL / GEMINI_TAG_MODELS override the pinned models; unset keeps
     the defaults unchanged."""
@@ -1255,6 +1318,7 @@ if __name__ == "__main__":
     check("embeddings", embedding_rules)
     check("backfill", backfill_rules)
     check("similar search", similar_search_rules)
+    check("similar route order", similar_route_order)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     check("static compression, caching, HEAD", static_serving_rules)

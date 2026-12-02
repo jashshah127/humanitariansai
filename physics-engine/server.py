@@ -593,14 +593,23 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 return self._send(200, _with_guest(api_grade(body), remaining))
             if path == "/similar":
-                # Admins only -- decided by the database (similar_search.py), not here. One
-                # embedding call, so it goes through the shared model-call limiter.
+                # Admins only. Checked HERE first, before the shared model-call limiter and the
+                # embedding call, so a non-admin can't spend limiter budget or AI quota. The
+                # database checks again (match_problems refuses non-admins), so a bug here
+                # still couldn't leak anything.
                 if not _authenticate(self):
-                    return
-                if not _rate_limited(self):
                     return
                 if self.caller.get("kind") != "supabase":
                     return self._send(403, {"error": "Only admins can search the problem log."})
+                try:
+                    role = supabase_auth.fetch_role(self.caller["token"])
+                except supabase_auth.AuthUnavailable as e:
+                    print(f"[auth] role lookup failed: {e}", file=sys.stderr)
+                    return self._send(503, {"error": "Your role can't be checked right now. Try again in a minute."})
+                if role != "admin":
+                    return self._send(403, {"error": "Only admins can search the problem log."})
+                if not _rate_limited(self):
+                    return
                 try:
                     results = similar_search.search(self.caller["token"], body.get("query"),
                                                     body.get("limit", 5), body.get("min_similarity", 0.75))
