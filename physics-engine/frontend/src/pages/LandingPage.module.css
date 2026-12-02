@@ -1,0 +1,316 @@
+/* Public landing page. Tokens only.
+   One bold element: the answer sheet in the hero, carrying the verified color on its edge.
+   Everything else stays quiet: no shadows, no gradients, no entrance animations. */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* ---- Top bar ---- */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+.wordmark {
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+  text-decoration: none;
+}
+.nav a {
+  font-weight: var(--weight-medium);
+  color: var(--color-brand);
+}
+.wordmark:focus-visible,
+.nav a:focus-visible {
+  outline: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+
+/* ---- Hero ---- */
+.main {
+  flex: 1;
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-6);
+}
+.headline {
+  max-width: 16ch;
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-display);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.lead {
+  max-width: 34rem;
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-lg);
+  color: var(--color-text-muted);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.error {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+}
+
+/* ---- The answer sheet ---- */
+.sheet {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-8);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 4px solid var(--color-verified-border);
+  border-radius: var(--radius-md);
+}
+.problem {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--color-text);
+}
+.answers {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.answers div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+.answers dt {
+  min-width: 7rem;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.answers dd {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+.sheet[data-state="needs_review"] {
+  border-left-color: var(--color-review-border);
+}
+.sheet[data-state="unverified"] {
+  border-left-color: var(--color-unverified-border);
+}
+.check,
+.caption {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* ---- Sections below the hero (shared) ---- */
+.section {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-6);
+  border-top: 1px solid var(--color-border-subtle);
+}
+.sectionTitle {
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+
+/* ---- What the labels mean ---- */
+.labels {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 52rem;
+  margin: 0;
+}
+.labels div {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-6);
+}
+.labels dt,
+.labels dd {
+  margin: 0;
+}
+.labels dd {
+  color: var(--color-text);
+}
+
+/* ---- How it works: a real sequence, so it is numbered ---- */
+.steps {
+  counter-reset: step;
+  display: grid;
+  gap: var(--space-6);
+  max-width: 52rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.steps li::before {
+  content: counter(step);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-brand);
+}
+.stepTitle {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-base);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.steps p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* ---- Examples showcase: hero-style sheets, edge colored by badge ---- */
+.sectionLead {
+  max-width: 40rem;
+  margin: calc(-1 * var(--space-4)) 0 var(--space-8);
+  color: var(--color-text-muted);
+}
+.showcase {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.showcase > li {
+  display: flex;
+}
+.showcase .sheet {
+  flex: 1;
+  align-content: start;
+  padding: var(--space-6);
+}
+.showcase .problem {
+  font-size: var(--text-base);
+}
+.showcase .answers dt {
+  min-width: 4.5rem;
+}
+.showcase .answers dd {
+  font-size: var(--text-lg);
+}
+.asked {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+}
+.hints {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-6);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.readLine {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+/* ---- What it covers ---- */
+.coverage {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--space-12);
+}
+.area + .area {
+  margin-top: var(--space-6);
+}
+.area p {
+  max-width: 40rem;
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.notYet {
+  padding: var(--space-6);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+}
+.notYetList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-6);
+  color: var(--color-text);
+}
+@media (max-width: 52rem) {
+  .coverage {
+    grid-template-columns: 1fr;
+    gap: var(--space-8);
+  }
+}
+
+/* ---- Footer ---- */
+.footer {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6);
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.footer p {
+  margin: 0 0 var(--space-2);
+}
+
+/* ---- Narrow screens: stack the sheet under the pitch ---- */
+@media (max-width: 52rem) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: var(--space-8);
+    padding-top: var(--space-8);
+  }
+  .sheet {
+    padding: var(--space-6);
+  }
+}
+@media (max-width: 40rem) {
+  .labels div {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+}

@@ -16,6 +16,15 @@ describe("ExampleChips", () => {
     expect(labels).toEqual(EXAMPLES.filter((ex) => ex.diagram).map((ex) => ex.label));
   });
 
+  it("puts the undergraduate examples in their own row", () => {
+    render(<ExampleChips onPick={() => {}} />);
+    const row = screen.getByText("Harder (undergraduate) examples:").closest("p")!;
+    const labels = Array.from(row.querySelectorAll("button")).map((b) => b.textContent);
+    expect(labels).toEqual(
+      EXAMPLES.filter((ex) => ex.tier === "undergraduate").map((ex) => ex.label),
+    );
+  });
+
   it.each(EXAMPLES.map((ex) => [ex.label, ex.text]))(
     "%s fills in its exact text",
     (label, text) => {

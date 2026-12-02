@@ -72,6 +72,8 @@ export interface TagEdit {
 export class TagEditError extends Error {}
 
 export interface ProblemLogStore {
+  /** True only for the in-memory sample store, so the page can say the data isn't real. */
+  readonly sample?: boolean;
   isAdmin(): Promise<boolean>;
   /** Newest first. */
   list(): Promise<LogEntry[]>;
@@ -274,6 +276,7 @@ export function sampleProblemLog(
   let data = rows.map((r) => ({ ...r }));
   const copy = (r: LogEntry) => ({ ...r });
   return {
+    sample: true,
     isAdmin: () => Promise.resolve(admin),
     list: () =>
       Promise.resolve(
@@ -317,10 +320,35 @@ export function sampleProblemLog(
 }
 
 /**
- * The store the app uses. Sample data until VITE_HISTORY_SOURCE=supabase is set at build
- * time (frontend/.env.local for dev, Render's build environment for the site).
+ * Used when the build has no Supabase settings. Nobody is an admin and nothing loads.
+ * (The sign-in pages already say sign-in isn't set up, so this is rarely reached.)
  */
-export const problemLogStore: ProblemLogStore =
-  import.meta.env.VITE_HISTORY_SOURCE === "supabase" && supabase
-    ? supabaseProblemLog(supabase)
-    : sampleProblemLog();
+export function unavailableProblemLog(): ProblemLogStore {
+  const notConnected = () => Promise.reject(new Error("The problem history isn't connected."));
+  return {
+    isAdmin: () => Promise.resolve(false),
+    list: notConnected,
+    get: notConnected,
+    topics: notConnected,
+    updateTags: notConnected,
+  };
+}
+
+/**
+ * Which store the app uses. The REAL database is the default; sample data only when
+ * VITE_HISTORY_SOURCE=sample is set on purpose (frontend/.env.local). Sample data used to
+ * be the default, so a build missing the setting showed every user fake rows as an admin.
+ */
+export function pickProblemLogStore(
+  source: string | undefined,
+  client: SupabaseClient | null,
+): ProblemLogStore {
+  if (source === "sample") return sampleProblemLog();
+  return client ? supabaseProblemLog(client) : unavailableProblemLog();
+}
+
+/** The store the app uses. */
+export const problemLogStore: ProblemLogStore = pickProblemLogStore(
+  import.meta.env.VITE_HISTORY_SOURCE,
+  supabase,
+);

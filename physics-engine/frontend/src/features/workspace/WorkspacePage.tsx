@@ -197,7 +197,15 @@ export default function WorkspacePage() {
           <ProblemLogLink />
           {session?.user.email && <span className={styles.accountEmail}>{session.user.email}</span>}
           {isGuest && <span className={styles.accountEmail}>Guest</span>}
-          <Button variant="ghost" size="sm" onClick={() => void signOut()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              // Leave /app first: once the session ends, /app would send us to the sign-in page.
+              navigate("/", { replace: true });
+              void signOut();
+            }}
+          >
             Sign out
           </Button>
         </div>

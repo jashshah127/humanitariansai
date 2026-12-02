@@ -5,6 +5,13 @@ export interface Example {
   diagram: boolean;
   /** Golden-set id, when the text is copied word for word from the golden set. */
   goldenId?: string;
+  /** "undergraduate" for the harder UGPhysics-based examples; unset for the intro set. */
+  tier?: "undergraduate";
+  /**
+   * UGPhysics problem this example is based on. The text is reworded, not copied:
+   * UGPhysics is CC-BY-NC-SA-4.0. Each one is in eval/demo_ugphysics.py too.
+   */
+  benchmarkId?: string;
 }
 
 export const EXAMPLES: Example[] = [
@@ -94,5 +101,40 @@ export const EXAMPLES: Example[] = [
     label: "Out of scope",
     text: "A 0.5 kg mass on a spring with damping constant 1.2 kg/s. Find the damped frequency.",
     diagram: false,
+  },
+  {
+    label: "Rotating disk",
+    text: "A 50 kg child sits on a flat disk turning at 2 rad/s. The coefficient of friction is 0.4. What is the largest distance from the center where the child can sit without sliding?",
+    diagram: false,
+    tier: "undergraduate",
+    benchmarkId: "ClassicalMechanics-1536",
+  },
+  {
+    label: "Wave: wavelength",
+    text: "A wave is described by y = 0.2 sin[pi(0.5x - 30t)], where x and y are in centimeters and t is in seconds. Find the wavelength.",
+    diagram: false,
+    tier: "undergraduate",
+    benchmarkId: "ClassicalMechanics-1544",
+  },
+  {
+    label: "Wave: frequency",
+    text: "A wave is described by y = 0.2 sin[pi(0.5x - 30t)], where x and y are in centimeters and t is in seconds. Find the frequency.",
+    diagram: false,
+    tier: "undergraduate",
+    benchmarkId: "ClassicalMechanics-1643",
+  },
+  {
+    label: "Vibration amplitude",
+    text: "A machine part vibrates according to x = 0.4 sin(wt) + 0.3 cos(wt). Find the amplitude of the vibration.",
+    diagram: false,
+    tier: "undergraduate",
+    benchmarkId: "ClassicalMechanics-1561",
+  },
+  {
+    label: "Charge near a metal plate",
+    text: "A 2 uC point charge is 10 cm from a large grounded conducting plane. Find the force on the charge.",
+    diagram: false,
+    tier: "undergraduate",
+    benchmarkId: "ClassicalElectromagnetism-11",
   },
 ];

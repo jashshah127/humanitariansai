@@ -95,6 +95,10 @@ def to_number(token):
     t = re.sub(r"\\(?:text|mathrm|mbox)\s*\{[^{}]*\}", "", t)   # drop unit labels
     t = t.replace("$", "").replace("\\,", "").replace("\\!", "").replace("~", "")
     t = t.replace("\\left", "").replace("\\right", "").strip()
+    # Degree and percent markers: 29^{\circ} reads as 29, 40\% as 40. The unit itself
+    # is handled by unit_scales(), so the number must not be lost here.
+    t = re.sub(r"\^\s*\{?\s*\\circ\s*\}?", "", t)
+    t = t.replace("\\%", "").replace("%", "").strip()
     t = t.rstrip(".").strip()
 
     if _NUM.match(t):
@@ -123,6 +127,92 @@ def to_number(token):
     return None
 
 
+# ---------------------------------------------------------------------------
+# Units: the engine answers in SI; the benchmark often answers in cm, km, %, ...
+# ---------------------------------------------------------------------------
+# Without this, a correct 0.04 m is scored WRONG against a benchmark answer of 4 cm.
+# Each entry: benchmark unit -> (SI unit it converts to, factor). value_SI = value * factor.
+_UNIT_TO_SI = {
+    "m": ("m", 1.0), "cm": ("m", 1e-2), "mm": ("m", 1e-3), "km": ("m", 1e3),
+    "nm": ("m", 1e-9), "\\mum": ("m", 1e-6), "μm": ("m", 1e-6),
+    "m/s": ("m/s", 1.0), "cm/s": ("m/s", 1e-2), "km/s": ("m/s", 1e3), "km/h": ("m/s", 1 / 3.6),
+    "m/s^2": ("m/s^2", 1.0), "cm/s^2": ("m/s^2", 1e-2),
+    "s": ("s", 1.0), "ms": ("s", 1e-3), "min": ("s", 60.0), "h": ("s", 3600.0),
+    "kg": ("kg", 1.0), "g": ("kg", 1e-3), "mg": ("kg", 1e-6),
+    "J": ("J", 1.0), "kJ": ("J", 1e3), "eV": ("J", 1.602176634e-19), "MeV": ("J", 1.602176634e-13),
+    "W": ("W", 1.0), "kW": ("W", 1e3),
+    "N": ("N", 1.0), "kN": ("N", 1e3),
+    "Hz": ("Hz", 1.0), "kHz": ("Hz", 1e3), "MHz": ("Hz", 1e6),
+    "V": ("V", 1.0), "kV": ("V", 1e3), "mV": ("V", 1e-3),
+    "A": ("A", 1.0), "mA": ("A", 1e-3),
+    "C": ("C", 1.0), "\\muC": ("C", 1e-6), "nC": ("C", 1e-9),
+    "F": ("F", 1.0), "\\muF": ("F", 1e-6), "pF": ("F", 1e-12),
+    "T": ("T", 1.0), "mT": ("T", 1e-3),
+    "ohm": ("ohm", 1.0), "\\Omega": ("ohm", 1.0), "Ω": ("ohm", 1.0),
+    "K": ("K", 1.0), "J/K": ("J/K", 1.0), "N/C": ("N/C", 1.0), "V/m": ("N/C", 1.0),
+    "rad/s": ("rad/s", 1.0), "rad/s^2": ("rad/s^2", 1.0), "kgm^2": ("kg*m^2", 1.0),
+    "%": ("dimensionless", 1e-2),
+    "deg": ("deg", 1.0),   # degrees stay degrees; no engine output is an angle in radians today
+}
+
+
+def _normalize_unit(u):
+    u = re.sub(r"\\(?:mathrm|text|rm|mbox)\s*", "", str(u))
+    u = u.replace("{", "").replace("}", "").replace("~", "").replace("\\,", "")
+    u = u.replace(" ", "").replace("$", "")
+    u = re.sub(r"\^\\circ|\\circ|°", "deg", u)
+    u = u.replace("\\%", "%").replace("\\cdot", "*")
+    u = u.replace("*s^-1", "/s").replace("*s^-2", "/s^2")
+    u = u.replace("kg*m^2", "kgm^2")
+    return u
+
+
+def unit_scales(unit_raw, n_values):
+    """Factors that turn each benchmark answer into SI, one per answer, plus a note.
+
+    Returns (scales, note). scales is None when nothing can be converted; the caller then
+    compares as before. A unit we do not recognize is left alone and reported in the
+    note, never guessed."""
+    if unit_raw is None or (isinstance(unit_raw, float) and unit_raw != unit_raw) \
+            or not str(unit_raw).strip():
+        return None, "benchmark states no unit"
+    parts = [p for p in str(unit_raw).split(",")]
+    if len(parts) == 1 and n_values > 1:
+        parts = parts * n_values          # one unit given for several answers
+    scales, unknown = [], []
+    for p in parts[:n_values]:
+        key = _normalize_unit(p)
+        if key in _UNIT_TO_SI:
+            scales.append(_UNIT_TO_SI[key][1])
+        else:
+            scales.append(1.0)
+            unknown.append(p.strip())
+    while len(scales) < n_values:
+        scales.append(1.0)
+    note = (f"converted to SI from {str(unit_raw).strip()!r}" if not unknown
+            else f"unit not recognized, compared as-is: {unknown}")
+    return scales, note
+
+
+def _as_number(v):
+    """A float for a numeric engine value (int, float, or a string like '0.04'); None for
+    an expression that still contains symbols, e.g. '2*pi/k_wave'."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        pass
+    try:
+        import sympy as sp
+        expr = sp.sympify(str(v))
+        return float(expr) if not expr.free_symbols else None
+    except Exception:
+        return None
+
+
 def values_close(a, b, rel_tol=2e-2):
     """Relative tolerance defaults to 2%, deliberately loose: benchmark answers are
     frequently rounded to 3 significant figures (3.04, 3.27), so a tight tolerance
@@ -134,7 +224,7 @@ def values_close(a, b, rel_tol=2e-2):
     return abs(a - b) / abs(b) < rel_tol
 
 
-def compare(engine_values, ground_truth_raw, answer_type=None):
+def compare(engine_values, ground_truth_raw, answer_type=None, unit=None):
     """engine_values: list of floats the engine produced.
     ground_truth_raw: the benchmark's raw answer string (boxed LaTeX).
 
@@ -158,8 +248,25 @@ def compare(engine_values, ground_truth_raw, answer_type=None):
     if all(n is None for n in gt_nums):
         return Verdict.NOT_COMPARABLE, f"no numeric value readable from {body[:60]!r}"
 
+    unit_note = ""
+    if unit is not None:
+        scales, unit_note = unit_scales(unit, len(gt_nums))
+        if scales:
+            gt_nums = [n * f if n is not None else None for n, f in zip(gt_nums, scales)]
+        unit_note = f" [{unit_note}]"
     gt_nums = [n for n in gt_nums if n is not None]
-    eng = [v for v in engine_values if v is not None]
+    eng, still_symbolic = [], []
+    for v in engine_values:
+        num = _as_number(v)
+        if num is not None:
+            eng.append(num)
+        elif v is not None:
+            still_symbolic.append(str(v))
+    if not eng and still_symbolic:
+        # The engine answered in symbols because the parse left an input as a symbol (a
+        # value it did not find). That is not a number we can score, and not a wrong one.
+        return Verdict.NOT_COMPARABLE, (f"engine answer still contains symbols "
+                                        f"{still_symbolic[:3]}; benchmark wants a number{unit_note}")
     if not eng:
         return Verdict.MISMATCH, "engine produced no value"
 
@@ -173,9 +280,9 @@ def compare(engine_values, ground_truth_raw, answer_type=None):
             hits.append((g, found))
             unmatched.remove(g)
     if not unmatched:
-        return Verdict.MATCH, f"all {len(hits)} value(s) matched within tolerance"
+        return Verdict.MATCH, f"all {len(hits)} value(s) matched within tolerance{unit_note}"
     return Verdict.MISMATCH, (f"matched {len(hits)}/{len(gt_nums)}; "
-                              f"unmatched ground truth {unmatched}; engine gave {eng}")
+                              f"unmatched ground truth {unmatched}; engine gave {eng}{unit_note}")
 
 
 def _try_parse_latex(s):
