@@ -199,7 +199,42 @@ MECH008 = FormulaCard(
     verify_fn=_mech008_verify,
 )
 
-MECHANICS_CARDS = [MECH001, MECH002, MECH003, MECH004, MECH005, MECH006, MECH007, MECH008]
+def _mech009_eqs(k):
+    # Halliday & Resnick: centripetal force F = m v^2/R (eq. 6-18) supplied by static
+    # friction at its maximum f_s,max = mu_s F_N (eq. 6-1), with F_N = m g on a flat
+    # surface and v = omega R. Mass cancels: mu_s g = omega^2 R.
+    mu, g, omega = k['mu'], k['g'], k['omega']
+    r = S('r')
+    return [sp.Eq(mu * g, omega**2 * r)]
+
+
+def _mech009_verify(knowns, solved):
+    # Independent path, in the book's speed form (Sample Problem 6.05 with no lift):
+    # at the largest radius the speed v = omega*r must satisfy v^2/r = mu*g.
+    v = knowns['omega'] * solved['r']
+    lhs = v**2 / solved['r']
+    rhs = knowns['mu'] * knowns['g']
+    ok = abs(lhs - rhs) <= 1e-9 * max(1.0, abs(rhs))
+    return ok, f"v^2/r with v = omega*r gives {lhs:.6g}; mu*g = {rhs:.6g}"
+
+
+MECH009 = FormulaCard(
+    id="MECH-CIRC-FRICTION", name="Static friction holding an object on a rotating flat surface",
+    topic="Mechanics", subtopic="Dynamics",
+    applicability="Flat, horizontal surface turning at a constant angular speed; static friction "
+                  "is the only horizontal force. Gives the LARGEST radius before the object "
+                  "slides. mu here is the static coefficient at the verge of sliding.",
+    required_knowns=['mu', 'g', 'omega'], solves_for=['r'],
+    build_equations=_mech009_eqs,
+    output_units={'r': 'm'},
+    pitfalls="Keeping the mass in the answer (it cancels), or using a tilted surface, where the "
+             "normal force is no longer m*g.",
+    must_be_positive=['r'],
+    verify_fn=_mech009_verify,
+)
+
+MECHANICS_CARDS = [MECH001, MECH002, MECH003, MECH004, MECH005, MECH006, MECH007, MECH008,
+                   MECH009]
 
 # ---------------------------------------------------------------- E&M
 
@@ -377,7 +412,40 @@ EM008 = FormulaCard(
     must_be_positive=['A', 'EMF'],
 )
 
-EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008]
+def _em009_eqs(k):
+    # Griffiths, Introduction to Electrodynamics, sec. 3.2.3, eq. 3.12: a point charge q at
+    # distance d from an infinite grounded conducting plane is attracted with
+    # F = (1/4 pi eps0) q^2 / (2d)^2 -- the force from an image charge -q at distance 2d.
+    ke, q, d = k['k_e'], k['q_abs'], k['d_plane']
+    F = S('F')
+    return [sp.Eq(F, ke * q**2 / (2 * d)**2)]
+
+
+def _em009_verify(knowns, solved):
+    # Independent path: Coulomb's law (Halliday & Resnick eq. 21-4) between q and its
+    # image -q, separated by 2d, must give the same magnitude.
+    q, d = knowns['q_abs'], knowns['d_plane']
+    coulomb = knowns['k_e'] * q * q / (2 * d) ** 2
+    ok = abs(coulomb - solved['F']) <= 1e-9 * max(1.0, abs(coulomb))
+    return ok, f"Coulomb force from image charge at 2d = {coulomb:.6g} N vs solved {solved['F']:.6g} N"
+
+
+EM009 = FormulaCard(
+    id="EM-ELEC-IMAGE-PLANE", name="Point charge near a grounded conducting plane (image charge)",
+    topic="E&M", subtopic="Electrostatics",
+    applicability="One point charge in front of an INFINITE, GROUNDED conducting plane; d is "
+                  "the charge's distance to the plane. The force pulls the charge toward the "
+                  "plane. Not for two separate charges (use Coulomb's law).",
+    required_knowns=['k_e', 'q_abs', 'd_plane'], solves_for=['F'],
+    build_equations=_em009_eqs,
+    output_units={'F': 'N'},
+    pitfalls="Using d instead of 2d: the image charge sits as far behind the plane as the real "
+             "charge is in front, so the separation is 2d.",
+    must_be_positive=['F'],
+    verify_fn=_em009_verify,
+)
+
+EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009]
 
 WAVE_CARDS = []
 

@@ -223,6 +223,16 @@ GLOSSARY = {
                      aliases=["q1", "charge1", "charge_1", "q_1"]),
     "q2_abs":   dict(desc="MAGNITUDE of the second charge (always positive)", unit="C",
                      aliases=["q2", "charge2", "charge_2", "q_2"]),
+    # Image-charge problems get their own names on purpose. If they reused q1_abs and r,
+    # an ordinary two-charge problem whose parse missed the second charge would close on
+    # the image card and get a confident wrong answer.
+    "q_abs":    dict(desc="MAGNITUDE of a single point charge near a grounded conducting "
+                          "plane (image-charge problems only; for two separate charges use "
+                          "q1_abs and q2_abs)", unit="C",
+                     aliases=["q_point", "point_charge"]),
+    "d_plane":  dict(desc="distance from a point charge to an infinite grounded conducting "
+                          "plane (image-charge problems only)", unit="m",
+                     aliases=["distance_to_plane", "d_plate", "plane_distance"]),
     "Q":        dict(desc="source charge creating a field", unit="C",
                      aliases=["source_charge", "total_charge", "charge"]),
     "F":        dict(desc="force magnitude", unit="N", aliases=["force"]),

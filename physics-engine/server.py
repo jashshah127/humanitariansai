@@ -337,6 +337,10 @@ def api_parse(body):
         return no("no_card")
     if solution["status"] != "solved":
         return no("unverified")
+    if (parsed.get("normalization") or {}).get("unrecognized"):
+        # The parse found quantities it could not place, so the engine's answer may be for
+        # a different problem; grading a student against it could mark them wrong unfairly.
+        return no("unverified")
     if not all(_is_number(v) for v in parsed["knowns"].values()):
         return no("symbolic")
 
@@ -496,13 +500,16 @@ class Handler(BaseHTTPRequestHandler):
         raw = (payload if isinstance(payload, str) else json.dumps(payload, default=str))
         self._send_bytes(code, raw.encode(), content_type)
 
-    def _send_bytes(self, code, data, content_type):
+    def _send_bytes(self, code, data, content_type, headers=None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Access-Control-Allow-Origin", "*")
+        for name, value in (headers or {}).items():   # cache policy, gzip, Vary
+            self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":   # HEAD: the same headers as GET, no body
+            self.wfile.write(data)
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -523,18 +530,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(503, {"error": "Your role can't be checked right now. Try again in a minute."})
             if path == "/" and not static_files.built():
                 return self._send(200, INDEX, "text/html; charset=utf-8")
-            hit = static_files.resolve(path)     # "/" -> dist/index.html when built
+            enc = self.headers.get("Accept-Encoding", "")
+            hit = static_files.serve(path, enc)     # "/" -> dist/index.html when built
             if hit:
                 return self._send_bytes(200, *hit)
                 # A page route (/login, /app/history/42): no file extension, so hand it to
                 # React Router. A missing file like /assets/old.js still gets a real 404 --
                 # sending HTML for a script would only cause a confusing browser error.
             if static_files.built() and "." not in path.rsplit("/", 1)[-1]:
-                return self._send_bytes(200, *static_files.resolve("/index.html"))
+                return self._send_bytes(200, *static_files.serve("/index.html", enc))
             return self._send(404, {"error": "not found"})
         except Exception as e:
             traceback.print_exc()
             return self._send(500, {"error": str(e)})
+
+    def do_HEAD(self):
+        """Same status and headers as GET, without the body (uptime monitors, some crawlers)."""
+        return self.do_GET()
 
     def do_POST(self):
         path = self.path.split("?")[0]

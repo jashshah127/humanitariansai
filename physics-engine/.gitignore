@@ -9,6 +9,8 @@ benchmark_*.json
 seed_run*.json
 seeded_*.json
 eval/benchmark_*.json
+eval/parse_cache.json
+eval/parse_cache.json.tmp
 
 # API keys -- never commit
 *_api_key*

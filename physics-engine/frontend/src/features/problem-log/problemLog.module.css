@@ -156,3 +156,14 @@
   color: var(--color-danger);
   font-size: var(--text-sm);
 }
+
+/* ---- Sample-data note (only with VITE_HISTORY_SOURCE=sample) ---- */
+.sampleNote {
+  max-width: 46rem;
+  margin: var(--space-4) auto 0;
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}

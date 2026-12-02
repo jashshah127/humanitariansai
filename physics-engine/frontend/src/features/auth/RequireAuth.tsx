@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useAuth } from "./AuthContext.ts";
+import { useNoIndex } from "../../utils/useNoIndex.ts";
 import styles from "./auth.module.css";
 
 /** Shows its children only to a signed-in user; everyone else goes to /login. */
 export function RequireAuth({ children }: { children: ReactNode }) {
+  useNoIndex(); // pages behind sign-in never belong in search results
   const { session, loading, configured } = useAuth();
   const location = useLocation();
 

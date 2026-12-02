@@ -29,5 +29,12 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // Tests never talk to a real Supabase project, whatever frontend/.env.local says.
+    // Blank settings mean no Supabase client, so nothing can reach the network by accident.
+    env: {
+      VITE_SUPABASE_URL: "",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "",
+      VITE_HISTORY_SOURCE: "",
+    },
   },
 });

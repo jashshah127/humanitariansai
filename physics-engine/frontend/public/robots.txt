@@ -1,0 +1,6 @@
+# Medhavy Physics Engine
+# The public landing page may be indexed. The app itself needs a sign-in, so it is skipped.
+User-agent: *
+Disallow: /app
+
+Sitemap: https://physics-engine-2inp.onrender.com/sitemap.xml

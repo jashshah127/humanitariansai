@@ -29,7 +29,19 @@ export function AdminOnly({ store, children }: { store: ProblemLogStore; childre
     };
   }, [store, isGuest]);
   const shown = isGuest ? "denied" : access;
-  if (shown === "admin") return <>{children}</>;
+  if (shown === "admin") {
+    return (
+      <>
+        {store.sample && (
+          <p role="note" className={styles.sampleNote}>
+            Sample data: these are made-up problems for building the page, not real ones. Remove
+            VITE_HISTORY_SOURCE=sample to use the real database.
+          </p>
+        )}
+        {children}
+      </>
+    );
+  }
   return (
     <main className={styles.page}>
       {shown === "checking" && <p className={styles.status}>Checking access…</p>}

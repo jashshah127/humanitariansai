@@ -42,6 +42,15 @@ def golden_set_16():
     return hit, "16/16 golden-set problems" if hit else "golden set regressed"
 
 
+def ugphysics_regression():
+    out = subprocess.run([sys.executable, os.path.join(HERE, "demo_ugphysics.py")],
+                         capture_output=True, text=True)
+    last = [ln for ln in out.stdout.splitlines() if "UGPhysics regression problems" in ln]
+    ok = out.returncode == 0 and bool(last)
+    return ok, (last[0].strip() if last else "demo_ugphysics.py did not finish") + \
+        ("" if ok else " -- run python eval/demo_ugphysics.py for details")
+
+
 def determinism():
     from pipeline import solve_physics_problem
     import json
@@ -737,8 +746,9 @@ def spa_deep_links():
             raw = payload if isinstance(payload, str) else json.dumps(payload, default=str)
             self._send_bytes(code, raw.encode(), content_type)
 
-        def _send_bytes(self, code, data, content_type):
+        def _send_bytes(self, code, data, content_type, headers=None):
             self.status, self.body, self.ctype = code, data, content_type
+            self.sent_headers = headers or {}
 
     def get(path):
         h = FakeHandler(path)
@@ -787,6 +797,78 @@ def spa_deep_links():
         return False, f"wrong for: {wrong}"
     return True, "page routes get index.html; missing files 404; API routes untouched"
 
+def static_serving_rules():
+    """Built files go out gzipped when the browser accepts it, with the right cache policy
+    (hashed assets for a year, index.html always rechecked). HEAD sends GET's headers, no body."""
+    import gzip
+    import io
+    import tempfile
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+    import static_files
+
+    js = b"console.log('physics');\n" * 200   # well over the 1 KB threshold
+    cases = {}
+    saved = static_files.DIST
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = os.path.realpath(tmp)
+            os.makedirs(os.path.join(dist, "assets"))
+            for rel, data in (("index.html", b"<!doctype html>" + b" " * 2000),
+                              ("assets/app-abc123.js", js),
+                              ("og-image.png", b"\x89PNG" + b"\0" * 2000)):
+                with open(os.path.join(dist, rel), "wb") as f:
+                    f.write(data)
+            static_files.DIST = dist
+
+            body, _, h = static_files.serve("/assets/app-abc123.js", "gzip, deflate, br")
+            cases["js gzipped when accepted"] = (h.get("Content-Encoding"), "gzip")
+            cases["gzip decodes to the original"] = (gzip.decompress(body) == js, True)
+            cases["hashed asset cached a year"] = (h.get("Cache-Control"),
+                                                   "public, max-age=31536000, immutable")
+            cases["Vary on compressible files"] = (h.get("Vary"), "Accept-Encoding")
+            body, _, h = static_files.serve("/assets/app-abc123.js", "")
+            cases["no Accept-Encoding -> plain"] = ((body == js, "Content-Encoding" in h),
+                                                    (True, False))
+            _, _, h = static_files.serve("/assets/app-abc123.js", "gzip;q=0, br")
+            cases["gzip;q=0 -> plain"] = ("Content-Encoding" in h, False)
+            _, _, h = static_files.serve("/index.html", "gzip")
+            cases["index.html always rechecked"] = (h.get("Cache-Control"), "no-cache")
+            _, ctype, h = static_files.serve("/og-image.png", "gzip")
+            cases["images never re-compressed"] = (("Content-Encoding" in h, ctype),
+                                                   (False, "image/png"))
+            cases["other root files: an hour"] = (h.get("Cache-Control"), "public, max-age=3600")
+            cases["path traversal refused"] = (static_files.serve("/../server.py", "gzip"), None)
+    finally:
+        static_files.DIST = saved
+
+    class Wire:
+        """Just enough of BaseHTTPRequestHandler to run the real _send_bytes."""
+        def __init__(self, command):
+            self.command, self.wfile, self.sent = command, io.BytesIO(), {}
+
+        def send_response(self, code):
+            self.code = code
+
+        def send_header(self, name, value):
+            self.sent[name] = value
+
+        def end_headers(self):
+            pass
+
+    get, head = Wire("GET"), Wire("HEAD")
+    for w in (get, head):
+        server.Handler._send_bytes(w, 200, b"hello", "text/plain", {"Cache-Control": "no-cache"})
+    cases["HEAD: same headers as GET"] = (head.sent, get.sent)
+    cases["HEAD: no body, GET: body"] = ((head.wfile.getvalue(), get.wfile.getvalue()),
+                                         (b"", b"hello"))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "text gzipped when accepted; assets cached a year; index.html rechecked; HEAD has no body"
+
+
 def identity_scoping_enforced():
     from event_log import EventLog, ScopeViolation
     log = EventLog()
@@ -802,6 +884,84 @@ def identity_scoping_enforced():
         return True, "student_id rejected on none-scope events; unregistered events rejected"
 
 
+def partial_closure_rules():
+    """A card missing inputs may answer only the asked unknowns that don't need them."""
+    from pipeline import solve_physics_problem
+    # Wavelength needs only k_wave: answered, verified, and nothing else reported.
+    r = solve_physics_problem("ci", "", {"A_amp": 0.002, "k_wave": 157.07963267948966}, ["lambda_"])
+    if r["route"] != "deterministic_script" or r["final_answer"] != {"lambda_": 0.04}:
+        return False, f"wavelength from k_wave not answered alone: {r['route']} {r['final_answer']}"
+    if r["verify"]["status"] != "verified":
+        return False, "partial answer was not verified"
+    # Frequency needs omega, which is missing: must still decline, never guess.
+    r = solve_physics_problem("ci", "", {"k_wave": 157.0}, ["f"])
+    if r["route"] != "no_deterministic_path":
+        return False, f"answered f without omega: {r['final_answer']}"
+    return True, "asked unknown answered without unneeded inputs; needed input missing -> still declines"
+
+
+def book_checked_cards():
+    """New cards are tested against values checked in a textbook, not against themselves."""
+    from pipeline import solve_physics_problem
+    # MECH-CIRC-FRICTION. Halliday & Resnick eqs. 6-1 and 6-18: mu_s g = omega^2 R.
+    # Sample Problem 6.05 numbers with no lift: mu_s = 0.75, R = 100 m, so the largest
+    # omega is sqrt(0.75*9.8/100); feeding that back must return R = 100 m.
+    r = solve_physics_problem("ci", "", {"mu": 0.75, "g": 9.8,
+                                         "omega": (0.75 * 9.8 / 100) ** 0.5}, ["r"])
+    if r["final_answer"] is None or abs(r["final_answer"]["r"] - 100.0) > 1e-6:
+        return False, f"circular friction card: expected r = 100 m, got {r['final_answer']}"
+    # Child on a rotating disk: mu = 0.4, omega = 2 rad/s -> r = 0.4*9.8/4 = 0.98 m.
+    r = solve_physics_problem("ci", "", {"mu": 0.4, "g": 9.8, "omega": 2.0}, ["r"])
+    if r["final_answer"] is None or abs(r["final_answer"]["r"] - 0.98) > 1e-9:
+        return False, f"circular friction card: expected r = 0.98 m, got {r['final_answer']}"
+    # EM-ELEC-IMAGE-PLANE. Griffiths eq. 3.12: F = k q^2/(2d)^2. q = 2 uC, d = 0.10 m.
+    ke = 8987551786.1708
+    r = solve_physics_problem("ci", "", {"k_e": ke, "q_abs": 2e-6, "d_plane": 0.10}, ["F"])
+    want = ke * (2e-6) ** 2 / 0.2 ** 2
+    if r["final_answer"] is None or abs(r["final_answer"]["F"] - want) > 1e-9:
+        return False, f"image-charge card: expected F = {want:.4g} N, got {r['final_answer']}"
+    # Safety: a two-charge problem whose parse missed the second charge must still decline,
+    # not be answered by the image card.
+    r = solve_physics_problem("ci", "", {"k_e": ke, "q1_abs": 2e-6, "r": 0.10}, ["F"])
+    if r["route"] != "no_deterministic_path":
+        return False, f"two-charge parse missing q2 was answered: {r['final_answer']}"
+    return True, ("MECH-CIRC-FRICTION matches Halliday; EM-ELEC-IMAGE-PLANE matches Griffiths "
+                  "3.12; a two-charge parse missing q2 still declines")
+
+
+def review_badge_rules():
+    """Verified only when the checks pass AND the parse placed everything it found."""
+    import json as _json
+    from physics_mode import PhysicsEngineMode
+
+    def mode_with(knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply)
+
+    clean = mode_with({"v0": 9.8, "theta_deg": 30}, ["range_"]).solve("ci", "s1")
+    if clean.verification != "verified":
+        return False, f"clean projectile parse not verified: {clean.verification}"
+    # Problem 1565's shape: a second ball's angle the engine can't place.
+    extra = mode_with({"v0": 9.8, "theta_deg": 30, "theta_deg_2": 60}, ["range_"]).solve("ci", "s1")
+    if extra.verification != "needs_review" or extra.answer is None:
+        return False, f"unplaced quantity still shown as {extra.verification}"
+    return True, "clean parse -> Verified; unplaced quantity -> Needs review with the answer shown"
+
+
+def benchmark_scoring_rules():
+    """Scoring converts benchmark units to SI and reads degree/percent answers."""
+    from answer_match import compare, to_number, Verdict
+    if compare([0.04], r"\boxed{4}", "NV", unit=r"\mathrm{cm}")[0] != Verdict.MATCH:
+        return False, "0.04 m vs 4 cm not scored as a match"
+    if compare([0.05], r"\boxed{4}", "NV", unit=r"\mathrm{cm}")[0] != Verdict.MISMATCH:
+        return False, "a real wrong answer was hidden by unit conversion"
+    if compare([0.4], r"\boxed{40\%}", "NV", unit=r"\%")[0] != Verdict.MATCH:
+        return False, "0.4 vs 40% not scored as a match"
+    if to_number(r"29^{\circ}") != 29.0:
+        return False, "degree answer not readable"
+    return True, "cm/% converted to SI; wrong answers still wrong; degrees readable"
+
+
 def phase1_end_to_end():
     out = subprocess.run([sys.executable, os.path.join(HERE, "demo_phase1.py")],
                          capture_output=True, text=True)
@@ -815,6 +975,7 @@ def phase1_end_to_end():
 if __name__ == "__main__":
     print("Phase 0 invariants")
     check("golden set", golden_set_16)
+    check("UGPhysics regression set", ugphysics_regression)
     check("determinism", determinism)
     check("ambiguity routing", ambiguity_caught)
     print("\nPhase 1 invariants")
@@ -822,6 +983,10 @@ if __name__ == "__main__":
     check("unit/dimension consistency", units_consistent)
     check("symbolic coverage", symbolic_coverage)
     check("symbolic input mode", symbolic_input_mode)
+    check("partial closure", partial_closure_rules)
+    check("book-checked cards", book_checked_cards)
+    check("review badge rules", review_badge_rules)
+    check("benchmark scoring units", benchmark_scoring_rules)
     check("glossary covers every card variable", glossary_covers_cards)
     check("identity scoping enforced", identity_scoping_enforced)
     print("\nPhase 2 invariants")
@@ -843,6 +1008,7 @@ if __name__ == "__main__":
     check("model settings", model_settings)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
+    check("static compression, caching, HEAD", static_serving_rules)
     print()
     if failures:
         print(f"FAILED: {len(failures)} -> {failures}")

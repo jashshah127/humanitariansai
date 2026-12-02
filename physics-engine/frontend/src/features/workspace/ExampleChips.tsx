@@ -3,7 +3,11 @@ import styles from "./workspace.module.css";
 
 const GROUPS = [
   { title: "Examples with a diagram:", items: EXAMPLES.filter((ex) => ex.diagram) },
-  { title: "More examples:", items: EXAMPLES.filter((ex) => !ex.diagram) },
+  { title: "More examples:", items: EXAMPLES.filter((ex) => !ex.diagram && !ex.tier) },
+  {
+    title: "Harder (undergraduate) examples:",
+    items: EXAMPLES.filter((ex) => ex.tier === "undergraduate"),
+  },
 ];
 
 export function ExampleChips({ onPick }: { onPick: (text: string) => void }) {
