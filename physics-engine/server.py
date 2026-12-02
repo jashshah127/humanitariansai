@@ -66,8 +66,10 @@ from formula_kb import ALL_CARDS
 from jwt_auth import verify_token, bearer_token_from_header, TokenError
 import supabase_auth
 import problem_log
+import similar_search
 import guest_limits
 from classifier import GeminiClassifierLLM
+from embeddings import GeminiEmbedder
 from rate_limit import RateLimiter
 import static_files
 
@@ -90,7 +92,10 @@ def _tag_llm():
 
 
 # Off unless the server holds the Supabase secret key (problem_log.py explains why).
-_problem_log = (problem_log.ProblemLogger(problem_log.SupabaseLogStore(), llm=_tag_llm())
+# Each saved problem also gets an embedding (for "find similar problems"), from the embedding
+# model's own quota, separate from the parse and tag models.
+_problem_log = (problem_log.ProblemLogger(problem_log.SupabaseLogStore(), llm=_tag_llm(),
+                                          embedder=GeminiEmbedder())
                 if problem_log.configured() else None)
 
 API_GET = ("/health", "/cards", "/stats")
@@ -587,6 +592,30 @@ class Handler(BaseHTTPRequestHandler):
                     if not ok:
                         return
                 return self._send(200, _with_guest(api_grade(body), remaining))
+            if path == "/similar":
+                # Admins only. Checked HERE first, before the shared model-call limiter and the
+                # embedding call, so a non-admin can't spend limiter budget or AI quota. The
+                # database checks again (match_problems refuses non-admins), so a bug here
+                # still couldn't leak anything.
+                if not _authenticate(self):
+                    return
+                if self.caller.get("kind") != "supabase":
+                    return self._send(403, {"error": "Only admins can search the problem log."})
+                try:
+                    role = supabase_auth.fetch_role(self.caller["token"])
+                except supabase_auth.AuthUnavailable as e:
+                    print(f"[auth] role lookup failed: {e}", file=sys.stderr)
+                    return self._send(503, {"error": "Your role can't be checked right now. Try again in a minute."})
+                if role != "admin":
+                    return self._send(403, {"error": "Only admins can search the problem log."})
+                if not _rate_limited(self):
+                    return
+                try:
+                    results = similar_search.search(self.caller["token"], body.get("query"),
+                                                    body.get("limit", 5), body.get("min_similarity", 0.75))
+                except similar_search.SearchError as e:
+                    return self._send(e.status, {"error": str(e)})
+                return self._send(200, {"results": results})
             return self._send(404, {"error": "not found"})
         except BadRequest as e:
             return self._send(400, {"error": str(e)})
@@ -628,7 +657,7 @@ def main():
         print("WARNING: no auth configured. Every /solve, /parse and /grade call will 401.")
         print("         Set SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY for Supabase sign-in,")
         print("         or JWT_SECRET and mint a token with: python3 mint_token.py --sub you")
-    print(f"Problem log: on (Supabase problems_log; tag models: {', '.join(_problem_log.llm.models)})"
+    print(f"Problem log: on (Supabase problems_log; tag models: {', '.join(_problem_log.llm.models)}; embeddings: {_problem_log.embedder.model})"
           if _problem_log else "Problem log: off (set SUPABASE_SECRET_KEY to store and tag solved problems)")
     print(f"Listening on http://localhost:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

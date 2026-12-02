@@ -216,9 +216,16 @@ def tagging_tests():
     reply = json.dumps({"topic": "E&M", "subtopic": "Circuits", "grade_level": "high_school",
                         "difficulty": "easy", "confidence": 0.9})       # disagrees with the card
     query = f"{TEXT_TAG} I'm jane@uni.edu. Atwood machine, 4 kg and 6 kg: find a and T."
+    class FakeEmbedder:                                                  # no AI call in tests
+        model = "fake-embed"
+
+        def __call__(self, text):
+            return [1.0] + [0.0] * 767
+    counts = {}
     outcome = log_and_tag(query, {"verification": "verified", "trace": solution}, store,
-                          llm=lambda prompt, schema: (reply, "fake-model"))
-    check("server writer: insert + tag succeeds", outcome, "tagged")
+                          llm=lambda prompt, schema: (reply, "fake-model"),
+                          embedder=FakeEmbedder(), outcomes=counts)
+    check("server writer: insert + tag + embed succeeds", (outcome, counts), ("tagged", {"embedded": 1}))
     st, d = call("GET", f"/rest/v1/problems_log?select=*&problem_text=like.*Atwood*"
                         f"&{'problem_text=like.' + urllib.request.quote(TEXT_TAG) + '*'}", **SERVER)
     row = d[0] if st == 200 and d else {}
@@ -229,6 +236,13 @@ def tagging_tests():
           ("Mechanics", "Dynamics", "engine_card", "MECH-DYN-ATWOOD"))
     check("  ...model disagreed -> needs_review with reason",
           (row.get("needs_review"), row.get("review_reason")), (True, "model said E&M / Circuits"))
+    emb = row.get("embedding") or ""
+    check("  ...768-number embedding stored with its model",
+          (emb.count(",") + 1 if emb else 0, emb[:4], row.get("embedding_model")), (768, "[1,0", "fake-embed"))
+    st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "embedding": "[" + ",".join(["0"] * 768) + "]"}, **SERVER)
+    check("embedding without a model name is rejected (23514)", (st, code(d)), (400, "23514"))
+    st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "embedding": "[1,2,3]", "embedding_model": "x"}, **SERVER)
+    check("embedding of the wrong size is rejected", st in (400, 422), True)
     try:
         store.insert({**LOG_ROW, "redactions": -1})
         check("server writer: invalid row raises LogError", "accepted", "LogError")
@@ -273,6 +287,8 @@ def admin_edit_tests(alice, admin):
     check("admin cannot store an unknown grade (23514)", patch(adm_tok, {"grade_level": "kindergarten"}), (400, "23514"))
     st, d = call("DELETE", row, adm_tok)
     check("admin cannot delete rows (42501)", (st, code(d)), (403, "42501"))
+    check("admin cannot overwrite the embedding (42501)",
+          patch(adm_tok, {"embedding": "[" + ",".join(["0"] * 768) + "]", "embedding_model": "x"}), (403, "42501"))
     check("normal user's edit changes 0 rows", patch(a_tok, {"topic": "Mechanics", "subtopic": "Dynamics"}), (200, 0))
     check("signed-out visitor cannot edit (42501)", patch(None, {"needs_review": True})[1], "42501")
     r = current()
@@ -282,6 +298,236 @@ def admin_edit_tests(alice, admin):
     st, _ = call("PATCH", row, body={"needs_review": True}, **SERVER)
     check("server (secret key) still updates, without an admin stamp",
           (st, current()["tags_edited_by"]), (204, adm_id))
+
+
+def dashboard_tests(alice, admin):
+    """Admin dashboard functions: correct counts over a known set of rows, only numbers (never
+    text), inputs validated, and nobody but an admin can call them. Run while alice is a user.
+    The rows sit on a fixed past day, so other tests' rows never change the counts."""
+    print("\nadmin dashboard functions")
+    (a_tok, _), (adm_tok, _) = alice, admin
+    day = {"p_from": "2026-01-05T00:00:00Z", "p_to": "2026-01-06T00:00:00Z"}
+    at = "2026-01-05T10:00:00Z"
+    card = {"tag_source": "engine_card"}
+    rows = [
+        {"verification": "verified", "topic": "Mechanics", "subtopic": "Dynamics", "matched_card": "MECH-DYN-ATWOOD",
+         "grade_level": "high_school", "difficulty": "easy", **card},
+        {"verification": "verified", "topic": "Mechanics", "subtopic": "Dynamics", "matched_card": "MECH-DYN-ATWOOD",
+         "grade_level": "high_school", "difficulty": "medium", **card},
+        {"verification": "verified", "topic": "E&M", "subtopic": "Circuits", "matched_card": "EM-CIRCUIT",
+         "grade_level": "intro_undergrad", **card},
+        {"verification": "needs_review", "topic": "Mechanics", "subtopic": "Dynamics", "tag_source": "llm"},
+        {"verification": "unverified"},                                            # not tagged yet
+        {"verification": "unverified", "topic": "Other", "subtopic": "Other", "tag_source": "llm",
+         "needs_review": True, "review_reason": "outside the formula library"},
+    ]
+    for r in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, **r, "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the dashboard test rows", st, 201)
+            return
+
+    def rpc(fn, body, tok=adm_tok):
+        return call("POST", f"/rest/v1/rpc/{fn}", tok, body)
+
+    st, d = rpc("dashboard_summary", day)
+    check("summary counts every row in the range",
+          (st, d[0] if st == 200 else d),
+          (200, {"total": 6, "verified": 3, "needs_review": 1, "unverified": 2,
+                 "tagged": 5, "untagged": 1, "awaiting_review": 1}))
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"})
+    check("topic breakdown: per topic and badge, untagged kept",
+          (st, {r["value"]: (r["total"], r["verified"], r["needs_review"], r["unverified"]) for r in d} if st == 200 else d),
+          (200, {"Mechanics": (3, 2, 1, 0), "E&M": (1, 1, 0, 0), "Other": (1, 0, 0, 1), "untagged": (1, 0, 0, 1)}))
+    check("  ...largest topic comes first", d[0]["value"] if st == 200 and d else None, "Mechanics")
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "grade_level"})
+    check("grade breakdown",
+          (st, {r["value"]: r["total"] for r in d} if st == 200 else d),
+          (200, {"high_school": 2, "intro_undergrad": 1, "untagged": 3}))
+    st, d = rpc("dashboard_most_asked", {**day, "p_limit": 10})
+    check("most-asked by formula card, biggest first",
+          (st, [(r["matched_card"], r["total"]) for r in d] if st == 200 else d),
+          (200, [("MECH-DYN-ATWOOD", 2), ("EM-CIRCUIT", 1)]))
+    check("no function returns problem text",
+          any("problem_text" in r for fn, b in [("dashboard_summary", day), ("dashboard_breakdown", {**day, "p_dimension": "topic"}),
+                                               ("dashboard_most_asked", day)] for r in rpc(fn, b)[1]), False)
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "problem_text"})
+    check("unknown dimension is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_summary", {"p_from": day["p_to"], "p_to": day["p_from"]})
+    check("backwards date range is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_most_asked", {**day, "p_limit": 0})
+    check("limit outside 1-100 is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_summary", day, a_tok)
+    check("normal user is refused (42501)", (st, code(d)), (403, "42501"))
+    st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"}, None)
+    check("signed-out visitor is refused", st in (401, 403), True)
+
+
+def backfill_tests():
+    """backfill.py against the real database: fills missing tags and embeddings on this run's
+    rows only, uses the card's label, and never overwrites an admin's correction."""
+    print("\nbackfill (batch run)")
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+    import backfill
+    from problem_log import SupabaseLogStore
+    store = SupabaseLogStore(URL, SECRET)
+    mark = f"{TEXT_TAG} backfill"
+    ids = {}
+    for name, extra in [("card", {"matched_card": "MECH-DYN-ATWOOD"}), ("plain", {}),
+                        ("admin", {"topic": "Thermodynamics", "subtopic": "Entropy", "tag_source": "admin"})]:
+        st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{mark} {name}", **extra},
+                     prefer="return=representation", **SERVER)
+        ids[name] = d[0]["id"] if st == 201 else None
+    if None in ids.values():
+        check("server writes the backfill test rows", ids, "all written")
+        return
+    only_mine = f"problem_text=like.{urllib.request.quote(mark)}*"
+
+    def llm(prompt, schema):
+        return json.dumps({"topic": "E&M", "subtopic": "Circuits", "grade_level": "high_school",
+                           "difficulty": "easy", "confidence": 0.9}), "fake-model"
+
+    class Emb:
+        model = "fake-embed"
+
+        def __call__(self, text):
+            return [0.0] * 767 + [1.0]
+
+    tags = backfill.fill_tags(store, llm, limit=10, extra=only_mine)
+    embs = backfill.fill_embeddings(store, Emb(), limit=10, extra=only_mine)
+    check("tags: the 2 untagged rows filled, nothing failed", (tags["tagged"], tags["failed"]), (2, 0))
+    check("embeddings: all 3 rows filled", embs["embedded"], 3)
+    rows = {r["id"]: r for r in call("GET", f"/rest/v1/problems_log?select=*&{only_mine}", **SERVER)[1]}
+    check("  ...card row tagged from its card",
+          (rows[ids["card"]]["topic"], rows[ids["card"]]["tag_source"]), ("Mechanics", "engine_card"))
+    check("  ...plain row tagged by the model", (rows[ids["plain"]]["topic"], rows[ids["plain"]]["tag_source"]),
+          ("E&M", "llm"))
+    check("  ...admin's correction untouched",
+          (rows[ids["admin"]]["topic"], rows[ids["admin"]]["tag_source"]), ("Thermodynamics", "admin"))
+    changed = store.update(ids["admin"], {"topic": "Mechanics", "subtopic": "Dynamics", "tag_source": "llm"},
+                           only_if="topic=is.null")
+    check("conditional write on an already-tagged row changes 0 rows", changed, 0)
+    again = backfill.fill_tags(store, llm, limit=10, extra=only_mine)
+    check("second run finds nothing left to do", (again["tagged"], again["failed"]), (0, 0))
+
+
+def similar_tests(alice, admin):
+    """similar_problems / match_problems: nearest first, the cutoff and limit respected, the
+    problem itself left out, inputs validated, admins only. Hand-made embeddings give exact
+    scores; they point along dimensions 5 and 6, which no other test uses."""
+    print("\nfind similar problems")
+    (a_tok, _), (adm_tok, _) = alice, admin
+
+    def vec(**dims):                       # vec(d5=1.0) -> 768 numbers, zero elsewhere
+        v = [0.0] * 768
+        for k, x in dims.items():
+            v[int(k[1:])] = x
+        return "[" + ",".join(repr(x) for x in v) + "]"
+
+    mark = f"{TEXT_TAG} similar"
+    made = {}
+    for name, e in [("A", vec(d5=1.0)), ("D", vec(d5=1.0)), ("B", vec(d5=0.9, d6=0.43589)),
+                    ("C", vec(d6=1.0)), ("none", None)]:
+        body = {**LOG_ROW, "problem_text": f"{mark} {name}"}
+        if e:
+            body.update(embedding=e, embedding_model="fake-embed")
+        st, d = call("POST", "/rest/v1/problems_log", body=body, prefer="return=representation", **SERVER)
+        made[name] = d[0]["id"] if st == 201 else None
+    if None in made.values():
+        check("server writes the similarity test rows", made, "all written")
+        return
+    name_of = {v: k for k, v in made.items()}
+
+    def rpc(fn, body, tok=adm_tok):
+        st, d = call("POST", f"/rest/v1/rpc/{fn}", tok, body)
+        return st, ([(name_of.get(r["id"], "other"), round(r["similarity"], 2)) for r in d] if st == 200 else code(d))
+
+    check("similar to A: nearest first, A itself left out, unrelated C cut off",
+          rpc("similar_problems", {"p_id": made["A"]}), (200, [("D", 1.0), ("B", 0.9)]))
+    check("limit 1 keeps only the closest", rpc("similar_problems", {"p_id": made["A"], "p_limit": 1}), (200, [("D", 1.0)]))
+    check("a stricter cutoff (0.95) drops B", rpc("similar_problems", {"p_id": made["A"], "p_min_similarity": 0.95}),
+          (200, [("D", 1.0)]))
+    st, got = rpc("match_problems", {"p_embedding": vec(d5=1.0), "p_limit": 3})
+    check("search by embedding finds A, D and B", (st, sorted(n for n, _ in got) if st == 200 else got), (200, ["A", "B", "D"]))
+    check("problem without an embedding is refused (22023)", rpc("similar_problems", {"p_id": made["none"]}), (400, "22023"))
+    check("unknown problem is refused (22023)", rpc("similar_problems", {"p_id": str(uuid.uuid4())}), (400, "22023"))
+    check("wrong-size embedding is refused (22023)", rpc("match_problems", {"p_embedding": "[1,2,3]"}), (400, "22023"))
+    check("limit outside 1-50 is refused (22023)", rpc("similar_problems", {"p_id": made["A"], "p_limit": 0}), (400, "22023"))
+    check("cutoff outside 0-1 is refused (22023)", rpc("similar_problems", {"p_id": made["A"], "p_min_similarity": 1.5}),
+          (400, "22023"))
+    check("normal user is refused (42501)", rpc("similar_problems", {"p_id": made["A"]}, a_tok), (403, "42501"))
+    st, _ = call("POST", "/rest/v1/rpc/similar_problems", None, {"p_id": made["A"]})
+    check("signed-out visitor is refused", st in (401, 403), True)
+
+    # The server's search module (POST /similar), against this database, with a stand-in AI.
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+    import similar_search
+
+    class Emb:
+        model = "fake-embed"
+
+        def __call__(self, text):
+            return [float(x) for x in vec(d5=1.0)[1:-1].split(",")]
+    saved = {k: os.environ.get(k) for k in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")}
+    os.environ.update(SUPABASE_URL=URL, SUPABASE_PUBLISHABLE_KEY=PUBLISHABLE)
+    try:
+        got = similar_search.search(adm_tok, "two masses over a pulley", limit=3, embedder=Emb())
+        check("search API: admin finds A, D and B", sorted(name_of.get(r["id"], "other") for r in got), ["A", "B", "D"])
+        try:
+            similar_search.search(a_tok, "two masses over a pulley", embedder=Emb())
+            check("search API: normal user is refused (403)", "allowed", 403)
+        except similar_search.SearchError as e:
+            check("search API: normal user is refused (403)", e.status, 403)
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def most_asked_by_meaning_tests(alice, admin):
+    """dashboard_most_asked_by_meaning groups near-duplicate problems, biggest group first, each
+    problem in one group only, only inside the date range. Hand-made embeddings on dimensions
+    7-11 (unused elsewhere) give exact similarities; rows sit on fixed past days."""
+    print("\nmost-asked by meaning (v2)")
+    (a_tok, _), (adm_tok, _) = alice, admin
+
+    def vec(**dims):
+        v = [0.0] * 768
+        for k, x in dims.items():
+            v[int(k[1:])] = x
+        return "[" + ",".join(repr(x) for x in v) + "]"
+
+    day = {"p_from": "2026-01-12T00:00:00Z", "p_to": "2026-01-13T00:00:00Z"}
+    rows = [("pulley 1", vec(d7=1.0), "2026-01-12T09:00:00Z"),
+            ("pulley 2", vec(d7=0.99, d10=0.14107), "2026-01-12T10:00:00Z"),       # 0.99 to pulley 1
+            ("pulley 3", vec(d7=0.98, d10=0.19900), "2026-01-12T11:00:00Z"),       # 0.98 to pulley 1
+            ("ramp 1", vec(d8=1.0), "2026-01-12T09:00:00Z"),
+            ("ramp 2", vec(d8=0.95, d11=0.31225), "2026-01-12T12:00:00Z"),         # 0.95 to ramp 1
+            ("circuit", vec(d9=1.0), "2026-01-12T13:00:00Z"),
+            ("pulley, other day", vec(d7=1.0), "2026-01-20T09:00:00Z")]            # outside the range
+    for name, e, at in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{TEXT_TAG} v2 {name}",
+                     "embedding": e, "embedding_model": "fake-embed", "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the v2 test rows", st, 201)
+            return
+
+    def groups(body, tok=adm_tok):
+        st, d = call("POST", "/rest/v1/rpc/dashboard_most_asked_by_meaning", tok, {**day, **body})
+        return st, ([r["group_size"] for r in d] if st == 200 else code(d))
+
+    check("groups near-duplicates, biggest first, the other day left out", groups({}), (200, [3, 2, 1]))
+    st, d = call("POST", "/rest/v1/rpc/dashboard_most_asked_by_meaning", adm_tok, day)
+    check("  ...each group shows one example problem from it",
+          d[0]["example_text"].startswith(f"{TEXT_TAG} v2 pulley") if st == 200 else d, True)
+    # 0.985 sits clearly between the pairs (pulley 1-2: 0.99, 2-3: 0.998, 1-3: 0.98, ramps: 0.95),
+    # never on one: a cutoff equal to a score is decided by rounding, not by the code.
+    check("a stricter cutoff (0.985) splits the looser group", groups({"p_min_similarity": 0.985}), (200, [3, 1, 1, 1]))
+    check("limit 1 returns only the biggest group", groups({"p_limit": 1}), (200, [3]))
+    check("cutoff below 0.5 is refused (22023)", groups({"p_min_similarity": 0.3}), (400, "22023"))
+    check("normal user is refused (42501)", groups({}, a_tok), (403, "42501"))
 
 
 def role_tests(alice, bob, admin):
@@ -402,6 +648,10 @@ if __name__ == "__main__":
         problems_log_tests(alice, admin)
         tagging_tests()
         admin_edit_tests(alice, admin)
+        dashboard_tests(alice, admin)
+        backfill_tests()
+        similar_tests(alice, admin)
+        most_asked_by_meaning_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:

@@ -3,7 +3,7 @@
 What the frontend calls, what it sends, and what comes back, including every error it should handle.
 For *why* it works this way (token checks, roles, RLS), see [auth-architecture.md](auth-architecture.md).
 
-**Status (2026-11-03):** matches `server.py` on branch `feature-shailly`. No keys or project URLs appear here.
+**Status (2026-11-30):** matches `server.py` on branch `feature-shailly-dashboard`. No keys or project URLs appear here.
 
 ---
 
@@ -115,7 +115,67 @@ the UI should tell students not to include personal details in problems.
 
 ---
 
-## 5. Frontend checklist
+## 5. Admin data: problem log, similar problems and dashboard
+
+All of this is **admins only, enforced by the database**. A non-admin gets an error (`42501`), not an empty list.
+Call it with the signed-in admin's normal Supabase client (publishable key + their session), never a secret key.
+
+### 5.1 Columns the history page can show (`problems_log`)
+| Column | Meaning |
+|---|---|
+| `problem_text` | Cleaned text: emails, phones, links and ID numbers replaced (`[EMAIL]` …). **Names may remain** |
+| `redactions` | How many items were replaced |
+| `verification` | `verified` / `needs_review` / `unverified` (the answer's badge) |
+| `topic`, `subtopic`, `grade_level`, `difficulty` | Tags; **empty while untagged** |
+| `tag_source`, `tag_model` | `engine_card` (formula card), `llm` (AI) or `admin` (corrected by hand) |
+| `needs_review`, `review_reason` | Flagged for an admin to look at |
+| `matched_card` | The formula card that solved it, if any |
+| `tags_edited_by`, `tags_edited_at` | Last admin tag edit |
+| `created_at` | **Rounded to the hour** (privacy) |
+| `embedding`, `embedding_model` | For search; **don't select `embedding`** (768 numbers per row, not for display) |
+
+Admins may update only `topic`, `subtopic`, `grade_level`, `difficulty`, `needs_review`, `review_reason`.
+
+### 5.2 How soon a row and its tags appear
+The answer goes back to the student first. The row is saved a moment later, and the tags and embedding follow
+within seconds, when the AI is available. On the free AI plan they can be missing for longer; `backfill.py` fills
+them in later. So **always handle untagged rows** (show "Not tagged yet"), and rows without an embedding (no
+"similar problems" for them yet).
+
+### 5.3 "Similar problems" for one logged problem: no server needed
+```js
+const { data, error } = await supabase.rpc("similar_problems", {
+  p_id: row.id, p_limit: 5, p_min_similarity: 0.75,
+});
+// data: [{ id, problem_text, topic, subtopic, verification, created_at, similarity }], nearest first
+```
+`similarity` is 0–1 (1 = same meaning). Errors: `22023` = the row has no embedding yet, or bad input; `42501` = not an admin.
+
+### 5.4 Search by text: `POST /similar` (server)
+```
+POST /similar   (admin's Authorization: Bearer <access token>)
+{"query": "two masses over a pulley", "limit": 5, "min_similarity": 0.75}
+→ 200 {"results": [same fields as 5.3]}
+```
+`401` signed out · `403` not an admin · `400` bad input · `429` model-call limit · `503` AI or database unavailable.
+The server cleans the text before the AI sees it. **Dev:** add `"/similar": api` to the Vite proxy.
+
+### 5.5 Dashboard numbers
+`supabase.rpc(name, { p_from, p_to, ... })`. Dates are ISO strings; the default is the last 30 days. They return counts only, never text.
+
+| Function | Extra parameters | Returns |
+|---|---|---|
+| `dashboard_summary` | — | `total, verified, needs_review, unverified, tagged, untagged, awaiting_review` |
+| `dashboard_breakdown` | `p_dimension`: `topic`, `subtopic`, `grade_level`, `difficulty` or `verification` | `[{value, total, verified, needs_review, unverified}]`, biggest first; empty tags appear as `"untagged"` |
+| `dashboard_most_asked` | `p_limit` (1–100) | `[{matched_card, topic, subtopic, total}]`: names via `GET /cards` |
+| `dashboard_most_asked_by_meaning` | `p_limit` (1–100), `p_min_similarity` (0.5–1, default 0.85), `p_max_rows` (default 1,000) | `[{representative_id, example_text, topic, subtopic, group_size}]`: near-duplicate problems grouped, solved or not. About 2 s for 1,000 problems |
+
+### 5.6 Limits
+- The live site saves nothing until the server's secret key is set on Render.
+- Grade and difficulty have no agreed definitions yet; they're the AI's own judgement.
+- Each solve uses 3 AI calls (read, tag, embed) on the free plan.
+
+## 6. Frontend checklist
 
 - [ ] Add `"/me": api` to the Vite proxy (`frontend/vite.config.ts`).
 - [ ] Read the access token from `supabase.auth.getSession()` for each request, not once at sign-in.

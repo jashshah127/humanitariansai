@@ -592,6 +592,315 @@ def redaction_rules():
     return True, "emails/links/phones/IDs replaced and counted; physics numbers untouched; second pass is a no-op"
 
 
+def embedding_rules():
+    """The embedding client follows the classifier's failure rules, returns exactly 768 numbers,
+    and a failed embedding never stops the row from being saved and tagged."""
+    import json
+    from embeddings import GeminiEmbedder, EmbedError, to_pgvector, DIMENSIONS
+    from problem_log import log_and_tag
+
+    def replies(*seq):
+        calls = []
+
+        def post(url, body, headers, timeout):
+            calls.append(url)
+            r = seq[min(len(calls), len(seq)) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return r
+        return post, calls
+
+    ok = (200, json.dumps({"embedding": {"values": [0.5] * DIMENSIONS}}).encode())
+
+    def run(*seq):
+        post, calls = replies(*seq)
+        try:
+            out = GeminiEmbedder(post=post, sleep=lambda s: None)("a block on a ramp")
+            return ("ok", len(out)), len(calls)
+        except EmbedError:
+            return "error", len(calls)
+
+    cases = {}
+    with _EnvPatch(GEMINI_API_KEY="k"):
+        cases["200 -> 768 numbers, one call"] = (run(ok), (("ok", DIMENSIONS), 1))
+        cases["503 then 200 -> retried"] = (run((503, b""), ok), (("ok", DIMENSIONS), 2))
+        cases["timeouts -> gives up after retries"] = (run(TimeoutError()), ("error", 3))
+        cases["429 quota -> gives up at once"] = (run((429, b"")), ("error", 1))
+        cases["400 bad request -> not retried"] = (run((400, b"")), ("error", 1))
+        cases["wrong length -> refused"] = (run((200, json.dumps({"embedding": {"values": [1.0]}}).encode())), ("error", 1))
+    with _EnvPatch(GEMINI_API_KEY=None):
+        cases["no key -> refused"] = (run(ok), ("error", 0))
+    cases["pgvector text form"] = (to_pgvector([1, 0.5]), "[1.0,0.5]")
+
+    class Store:
+        def __init__(self):
+            self.updates = []
+
+        def insert(self, row):
+            return "id1"
+
+        def update(self, row_id, fields):
+            self.updates.append(fields)
+
+    class Emb:
+        model = "fake-embed"
+
+        def __init__(self, fail):
+            self.fail = fail
+
+        def __call__(self, text):
+            if self.fail:
+                raise EmbedError("down")
+            return [0.1] * DIMENSIONS
+
+    def tagger(prompt, schema):
+        return json.dumps({"topic": "Mechanics", "subtopic": "Dynamics", "grade_level": "high_school",
+                           "difficulty": "easy", "confidence": 0.9}), "m1"
+
+    def tagger_down(prompt, schema):
+        from classifier import ClassifyError
+        raise ClassifyError("down")
+
+    unsolved = {"verification": "unverified", "trace": {"route": "no_deterministic_path"}}
+    for label, tag_llm, emb, want in [("tagged + embedded", tagger, Emb(False), ("tagged", {"embedded": 1}, 2)),
+                                      ("embedding down -> still tagged", tagger, Emb(True), ("tagged", {"not_embedded": 1}, 1)),
+                                      ("tagging down -> still embedded", tagger_down, Emb(False), ("untagged", {"embedded": 1}, 1))]:
+        s, counts = Store(), {}
+        got = log_and_tag("A block slides down a ramp.", unsolved, s, tag_llm, embedder=Emb(emb.fail), outcomes=counts)
+        cases[label] = ((got, counts, len(s.updates)), want)
+    s = Store()
+    log_and_tag("A block slides down a ramp.", unsolved, s, tagger, embedder=Emb(False))
+    emb_update = next((u for u in s.updates if "embedding" in u), {})
+    cases["stored with its model name"] = ((emb_update.get("embedding_model"), emb_update.get("embedding", "")[:4]),
+                                           ("fake-embed", "[0.1"))
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("768 numbers; 503/timeout retried, 429/400 not; a failed embedding or tag never "
+                  "blocks the other; model recorded")
+
+
+def backfill_rules():
+    """The batch run fills only what is missing, uses the formula card's label when there is one,
+    never overwrites a tag set meanwhile, stops at the first quota reply, and prints no text."""
+    import io
+    import json
+    from contextlib import redirect_stderr, redirect_stdout
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import backfill
+    from classifier import ClassifyError
+    from embeddings import EmbedError, DIMENSIONS
+
+    SECRET_TEXT = "Jane's homework: two masses on a pulley"
+
+    class Store:
+        def __init__(self, rows, tagged_meanwhile=()):
+            self.rows, self.meanwhile, self.updates = rows, set(tagged_meanwhile), []
+
+        def select(self, query):
+            want = "topic" if "topic=is.null" in query else "embedding"
+            return [dict(r) for r in self.rows if r.get(want) is None]
+
+        def update(self, row_id, fields, only_if=""):
+            self.updates.append((row_id, only_if))
+            if row_id in self.meanwhile:           # an admin tagged it after the batch read it
+                return 0
+            next(r for r in self.rows if r["id"] == row_id).update(fields)
+            return 1
+
+    def llm(prompt, schema):
+        return json.dumps({"topic": "E&M", "subtopic": "Circuits", "grade_level": "high_school",
+                           "difficulty": "easy", "confidence": 0.9}), "m1"
+
+    calls = []
+
+    def llm_quota(prompt, schema):
+        calls.append(1)
+        raise ClassifyError("all models failed: gemini-3.6-flash: 429")
+
+    class Emb:
+        model = "fake-embed"
+
+        def __init__(self, quota=False):
+            self.quota, self.calls = quota, 0
+
+        def __call__(self, text):
+            self.calls += 1
+            if self.quota:
+                raise EmbedError("gemini-embedding-001: HTTP 429")
+            return [0.1] * DIMENSIONS
+
+    def rows():
+        return [{"id": "card", "problem_text": SECRET_TEXT, "matched_card": "MECH-DYN-ATWOOD", "topic": None, "embedding": None},
+                {"id": "plain", "problem_text": SECRET_TEXT, "matched_card": None, "topic": None, "embedding": None},
+                {"id": "race", "problem_text": SECRET_TEXT, "matched_card": None, "topic": None, "embedding": None},
+                {"id": "done", "problem_text": SECRET_TEXT, "matched_card": None, "topic": "Other", "embedding": "[0]"}]
+
+    cases = {}
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(out):
+        s = Store(rows(), tagged_meanwhile={"race"})
+        got = backfill.fill_tags(s, llm, limit=10)
+        by_id = {r["id"]: r for r in s.rows}
+        cases["fills untagged rows; a row tagged meanwhile is skipped"] = (
+            (got["tagged"], got["skipped"]), (2, 1))
+        cases["card row gets the card's label, plain row the AI's"] = (
+            ((by_id["card"]["topic"], by_id["card"]["tag_source"]), (by_id["plain"]["topic"], by_id["plain"]["tag_source"])),
+            (("Mechanics", "engine_card"), ("E&M", "llm")))
+        cases["every write is conditional on 'still untagged'"] = (
+            {o for _, o in s.updates}, {"topic=is.null"})
+        cases["already-tagged row never touched"] = ("done" in {i for i, _ in s.updates}, False)
+
+        s = Store(rows())
+        got = backfill.fill_tags(s, llm_quota, limit=10)
+        # Row 1 has a formula card, so it is tagged from the card even with the AI down;
+        # row 2 needs the AI, gets the quota reply, and the job stops there.
+        cases["quota: card row still tagged from its card, then the job stops"] = (
+            (got["stopped_on_quota"], got["tagged"], len(calls), [i for i, _ in s.updates],
+             next(r for r in s.rows if r["id"] == "card").get("topic")),
+            (True, 1, 2, ["card"], "Mechanics"))
+
+        s, e = Store(rows()), Emb()
+        got = backfill.fill_embeddings(s, e, limit=10)
+        cases["fills missing embeddings only, conditionally"] = (
+            (got["embedded"], e.calls, {o for _, o in s.updates}), (3, 3, {"embedding=is.null"}))
+        s, e = Store(rows()), Emb(quota=True)
+        got = backfill.fill_embeddings(s, e, limit=10)
+        cases["quota reply stops the embedding job at once"] = ((got["stopped_on_quota"], e.calls), (True, 1))
+        cases["dry-run count"] = (backfill.count_missing(Store(rows())), {"untagged": 3, "unembedded": 3})
+    cases["never prints problem text"] = (SECRET_TEXT in out.getvalue() or "Jane" in out.getvalue(), False)
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("fills only missing rows; card label kept; conditional writes never overwrite; "
+                  "stops on quota; no text printed")
+
+
+def similar_search_rules():
+    """POST /similar: text is cleaned before the AI sees it, the database is asked with the
+    caller's own token (never the secret key), and every reply maps to the right status."""
+    import json
+    import similar_search
+    from embeddings import EmbedError, DIMENSIONS
+
+    seen = {}
+
+    class Emb:
+        model = "fake-embed"
+
+        def __init__(self, fail=False):
+            self.fail = fail
+
+        def __call__(self, text):
+            seen["embedded_text"] = text
+            if self.fail:
+                raise EmbedError("down")
+            return [0.1] * DIMENSIONS
+
+    def reply(status, body):
+        def post(url, data, headers, timeout):
+            seen.update(url=url, headers=headers, body=json.loads(data))
+            if isinstance(status, Exception):
+                raise status
+            return status, json.dumps(body).encode()
+        return post
+
+    def run(post, text="Atwood machine, 4 kg and 6 kg", emb=None, **kw):
+        try:
+            return ("ok", similar_search.search("user-token", text, embedder=emb or Emb(), post=post, **kw))
+        except similar_search.SearchError as e:
+            return e.status
+
+    rows = [{"id": "x", "similarity": 0.9}]
+    cases = {}
+    with _EnvPatch(SUPABASE_URL="http://supabase.test", SUPABASE_PUBLISHABLE_KEY="pk", SUPABASE_SECRET_KEY="SECRET"):
+        cases["results returned, nearest first as the database sent them"] = (run(reply(200, rows)), ("ok", rows))
+        cases["asks match_problems with the caller's token, not the secret key"] = (
+            (seen["url"].endswith("/rpc/match_problems"), seen["headers"]["Authorization"], seen["headers"]["apikey"],
+             "SECRET" in json.dumps(seen["headers"])), (True, "Bearer user-token", "pk", False))
+        run(reply(200, rows), text="I'm jane@uni.edu, find similar Atwood problems")
+        cases["text is cleaned before the AI sees it"] = ("jane@" in seen["embedded_text"], False)
+        cases["non-admin (42501) -> 403"] = (run(reply(403, {"code": "42501"})), 403)
+        cases["bad input (22023) -> 400"] = (run(reply(400, {"code": "22023"})), 400)
+        cases["database unreachable -> 503"] = (run(reply(TimeoutError(), None)), 503)
+        cases["database error -> 503"] = (run(reply(500, {"code": "XX000"})), 503)
+        cases["AI down -> 503"] = (run(reply(200, rows), emb=Emb(fail=True)), 503)
+        cases["empty query -> 400"] = (run(reply(200, rows), text="  "), 400)
+        cases["limit 0 -> 400"] = (run(reply(200, rows), limit=0), 400)
+        cases["cutoff 2 -> 400"] = (run(reply(200, rows), min_similarity=2), 400)
+    with _EnvPatch(SUPABASE_URL=None, SUPABASE_PUBLISHABLE_KEY=None):
+        cases["not set up -> 503"] = (run(reply(200, rows)), 503)
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("cleaned before embedding; caller's token, never the secret key; "
+                  "42501->403, 22023->400, outages->503; inputs validated")
+
+
+def similar_route_order():
+    """POST /similar checks admin BEFORE the rate limiter and the embedding call: a non-admin
+    is refused without spending limiter budget or AI quota. Drives the real request handler
+    with fake Supabase replies and a counting limiter and search."""
+    import io
+    import json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+    import similar_search
+    import supabase_auth
+
+    state = {"role": "user", "profile_status": 200, "limiter": 0, "search": 0}
+
+    def fake_fetch(url, headers, timeout):
+        if url.endswith("/auth/v1/user"):
+            return 200, b'{"id": "u1", "email": "a@test.dev"}'
+        if "/rest/v1/profiles" in url:
+            if state["profile_status"] != 200:
+                return state["profile_status"], b"{}"
+            return 200, json.dumps([{"role": state["role"]}]).encode()
+        return 404, b"{}"
+
+    class Limiter:
+        def allow(self):
+            state["limiter"] += 1
+            return True, 0
+
+    def fake_search(token, text, limit, min_similarity, **kw):
+        state["search"] += 1
+        return [{"id": "x", "similarity": 0.9}]
+
+    def post(auth):
+        h = server.Handler.__new__(server.Handler)
+        body = json.dumps({"query": "two masses over a pulley"}).encode()
+        h.path, h.rfile = "/similar", io.BytesIO(body)
+        h.headers = {"Content-Length": str(len(body)), **({"Authorization": auth} if auth else {})}
+        sent = {}
+        h._send = lambda code, payload, *a: sent.update(code=code)
+        h.do_POST()
+        return sent.get("code")
+
+    saved = (supabase_auth._urllib_fetch, server._gemini_limiter, similar_search.search)
+    supabase_auth._urllib_fetch, server._gemini_limiter, similar_search.search = fake_fetch, Limiter(), fake_search
+    cases = {}
+    try:
+        with _EnvPatch(SUPABASE_URL="http://supabase.test", SUPABASE_PUBLISHABLE_KEY="pk", JWT_SECRET="ci-secret"):
+            def run(label, auth, want, **st):
+                state.update(limiter=0, search=0, **st)
+                cases[label] = ((post(auth), state["limiter"], state["search"]), want)
+            run("non-admin: 403, no limiter, no embed", "Bearer supabase-token", (403, 0, 0), role="user", profile_status=200)
+            run("role lookup down: 503, no limiter, no embed", "Bearer supabase-token", (503, 0, 0), profile_status=500)
+            run("admin: limiter then search, 200", "Bearer supabase-token", (200, 1, 1), role="admin", profile_status=200)
+            from jwt_auth import create_token
+            run("minted token: 403, no limiter", f"Bearer {create_token({'sub': 'ci'}, expires_in=60)}", (403, 0, 0))
+            run("no token: 401, no limiter", None, (401, 0, 0))
+    finally:
+        supabase_auth._urllib_fetch, server._gemini_limiter, similar_search.search = saved
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "admin checked before the limiter and the embed call; non-admin/minted/no token refused for free"
+
+
 def model_settings():
     """GEMINI_PARSE_MODEL / GEMINI_TAG_MODELS override the pinned models; unset keeps
     the defaults unchanged."""
@@ -1006,6 +1315,10 @@ if __name__ == "__main__":
     check("redaction rules", redaction_rules)
     check("problem logging", problem_logging_rules)
     check("model settings", model_settings)
+    check("embeddings", embedding_rules)
+    check("backfill", backfill_rules)
+    check("similar search", similar_search_rules)
+    check("similar route order", similar_route_order)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     check("static compression, caching, HEAD", static_serving_rules)

@@ -63,7 +63,8 @@ same kind of problem, appearing most often**:
 |---|---|---|
 | `dashboard_summary(from, to)` | Headline numbers (§3.1) | Section 1 |
 | `dashboard_breakdown(dimension, from, to)` | Counts per value of `topic`, `grade_level`, `difficulty` or `verification`, each split by badge | Sections 3, 4, 5 |
-| `dashboard_most_asked(from, to, limit)` | Top problems: v1 by card, v2 by meaning group | Section 2 |
+| `dashboard_most_asked(from, to, limit)` | Top problems by formula card (v1) | Section 2 |
+| `dashboard_most_asked_by_meaning(from, to, limit, min_similarity, max_rows)` | Top groups of near-duplicate problems (v2): each problem in one group, one example per group | Section 2 |
 | `dashboard_trend(bucket, from, to)` | Counts per day or week, split by badge | Section 5 |
 
 Rules for all of them: admins only; return counts, never problem text (the history page is where text is read);
