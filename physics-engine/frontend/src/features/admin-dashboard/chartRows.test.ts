@@ -3,7 +3,12 @@ import type { BreakdownRow } from "../../api/dashboard.ts";
 import { coverageGapRows, NOT_TAGGED_LABEL, orderedRows } from "./chartRows.ts";
 import { historyLink } from "./links.ts";
 
-const r = (value: string, verified: number, needs_review: number, unverified: number): BreakdownRow => ({
+const r = (
+  value: string,
+  verified: number,
+  needs_review: number,
+  unverified: number,
+): BreakdownRow => ({
   value,
   verified,
   needs_review,
@@ -40,7 +45,12 @@ describe("coverageGapRows", () => {
 
 describe("orderedRows", () => {
   it("follows the given order, unknown values after, 'Not tagged' last, labels applied", () => {
-    const rows = [r("untagged", 0, 0, 1), r("hard", 1, 0, 0), r("weird", 1, 0, 0), r("easy", 5, 0, 0)];
+    const rows = [
+      r("untagged", 0, 0, 1),
+      r("hard", 1, 0, 0),
+      r("weird", 1, 0, 0),
+      r("easy", 5, 0, 0),
+    ];
     const out = orderedRows(rows, ["easy", "medium", "hard"], { easy: "Easy", hard: "Hard" });
     expect(out.map((x) => x.label)).toEqual(["Easy", "Hard", "weird", NOT_TAGGED_LABEL]);
     expect(out.every((x) => x.href === undefined)).toBe(true);

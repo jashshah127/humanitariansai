@@ -153,7 +153,12 @@ function Headline({ summary: s }: { summary: DashboardSummary }) {
       </h2>
       <dl className={styles.stats}>
         <Stat label="Problems asked" value={s.total} />
-        <Stat label="Verified" value={s.verified} share={pct(s.verified, s.total)} tone="verified" />
+        <Stat
+          label="Verified"
+          value={s.verified}
+          share={pct(s.verified, s.total)}
+          tone="verified"
+        />
         <Stat
           label="Needs review"
           value={s.needs_review}

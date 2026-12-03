@@ -72,7 +72,10 @@ export function BarChart({ title, rows }: { title: string; rows: ChartRow[] }) {
 
   return (
     <figure className={styles.chart}>
-      <div className={styles.canvasBox} style={{ height: rows.length * ROW_HEIGHT + CHROME_HEIGHT }}>
+      <div
+        className={styles.canvasBox}
+        style={{ height: rows.length * ROW_HEIGHT + CHROME_HEIGHT }}
+      >
         <canvas
           ref={canvasRef}
           role="img"

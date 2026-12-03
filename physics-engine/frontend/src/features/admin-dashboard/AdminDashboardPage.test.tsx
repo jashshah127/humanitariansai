@@ -124,7 +124,9 @@ describe("AdminDashboardPage", () => {
   it("says so when nothing was logged", async () => {
     const store = { ...sampleDashboard(ROWS), summary: () => Promise.resolve({ ...ZERO }) };
     open("/app/admin?days=7", store);
-    expect(await screen.findByText(/No problems were logged in the last 7 days/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No problems were logged in the last 7 days/),
+    ).toBeInTheDocument();
   });
 
   it("a failed load offers a retry that works", async () => {
@@ -154,7 +156,9 @@ describe("AdminDashboardPage", () => {
 
   it("shows the coverage gaps with links to those problems", async () => {
     open("/app/admin");
-    expect(await screen.findByRole("heading", { name: "Where the engine struggles" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Where the engine struggles" }),
+    ).toBeInTheDocument();
     const gaps = screen.getByRole("region", { name: "Where the engine struggles" });
     expect(within(gaps).getByRole("link", { name: "Not tagged", hidden: true })).toHaveAttribute(
       "href",

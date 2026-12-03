@@ -37,7 +37,10 @@ export function useThemeVersion(): number {
         : null;
     media?.addEventListener("change", bump);
     const observer = new MutationObserver(bump);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
     return () => {
       media?.removeEventListener("change", bump);
       observer.disconnect();

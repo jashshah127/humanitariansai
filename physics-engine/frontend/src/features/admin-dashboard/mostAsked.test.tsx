@@ -32,27 +32,34 @@ function row(n: number, patch: Partial<SampleRow>): SampleRow {
 const ROWS = [
   row(1, { matched_card: "MECH-DYN-ATWOOD", meaning: "atwood" }),
   // The older of the two, so it is the group's example (as in the database).
-  row(2, { matched_card: "MECH-DYN-ATWOOD", meaning: "atwood", problem_text: "Two masses on a pulley" }),
-  row(3, { matched_card: "MECH-KIN-PROJ", meaning: "projectile", topic: "Mechanics", subtopic: "Kinematics" }),
+  row(2, {
+    matched_card: "MECH-DYN-ATWOOD",
+    meaning: "atwood",
+    problem_text: "Two masses on a pulley",
+  }),
+  row(3, {
+    matched_card: "MECH-KIN-PROJ",
+    meaning: "projectile",
+    topic: "Mechanics",
+    subtopic: "Kinematics",
+  }),
   row(4, { verification: "unverified", meaning: "well", topic: null, subtopic: null }),
   row(5, { verification: "unverified" }),
 ];
 
 const NAMES = () => Promise.resolve<CardNames>({ "MECH-DYN-ATWOOD": "Atwood machine" });
 
-function open(
-  {
-    store = sampleDashboard(ROWS),
-    total = ROWS.length,
-    notEmbedded = 0,
-    loadCardNames = NAMES,
-  }: {
-    store?: DashboardStore;
-    total?: number;
-    notEmbedded?: number;
-    loadCardNames?: () => Promise<CardNames>;
-  } = {},
-) {
+function open({
+  store = sampleDashboard(ROWS),
+  total = ROWS.length,
+  notEmbedded = 0,
+  loadCardNames = NAMES,
+}: {
+  store?: DashboardStore;
+  total?: number;
+  notEmbedded?: number;
+  loadCardNames?: () => Promise<CardNames>;
+} = {}) {
   const router = createMemoryRouter(
     [
       {
@@ -139,7 +146,9 @@ describe("MostAsked", () => {
 
   it("an empty range says so", async () => {
     open({ store: sampleDashboard([]) });
-    expect(await screen.findByText(/No problems were solved with a formula card/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No problems were solved with a formula card/),
+    ).toBeInTheDocument();
   });
 
   it("a failed load offers a retry that works", async () => {

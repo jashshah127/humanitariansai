@@ -11,7 +11,12 @@ import styles from "./adminDashboard.module.css";
 type Load =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; topics: BreakdownRow[]; grades: BreakdownRow[]; difficulties: BreakdownRow[] };
+  | {
+      status: "ready";
+      topics: BreakdownRow[];
+      grades: BreakdownRow[];
+      difficulties: BreakdownRow[];
+    };
 
 /**
  * Coverage gaps, then grade and difficulty (design sections 3 and 4). Loads on its own, so the
@@ -82,8 +87,8 @@ export function Breakdowns({ store, days }: { store: DashboardStore; days: Range
           Where the engine struggles
         </h2>
         <p className={styles.status}>
-          Topics with the most unverified answers. Usually no formula card covers them, so new
-          cards here help most. Click a bar to see those problems.
+          Topics with the most unverified answers. Usually no formula card covers them, so new cards
+          here help most. Click a bar to see those problems.
         </p>
         {rows.gaps.length === 0 ? (
           <p className={styles.status}>No unverified answers in this range.</p>

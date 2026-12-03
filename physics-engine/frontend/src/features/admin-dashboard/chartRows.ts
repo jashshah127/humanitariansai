@@ -32,8 +32,7 @@ export function coverageGapRows(topics: BreakdownRow[], limit = COVERAGE_GAP_LIM
   return topics
     .filter((t) => t.unverified > 0)
     .sort(
-      (a, b) =>
-        b.unverified - a.unverified || b.total - a.total || a.value.localeCompare(b.value),
+      (a, b) => b.unverified - a.unverified || b.total - a.total || a.value.localeCompare(b.value),
     )
     .slice(0, limit)
     .map((t) => ({

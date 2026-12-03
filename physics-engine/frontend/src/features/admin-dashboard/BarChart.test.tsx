@@ -16,7 +16,14 @@ beforeEach(() => {
 });
 
 const ROWS: ChartRow[] = [
-  { label: "Other", verified: 0, needs_review: 1, unverified: 9, total: 10, href: "/app/history?topic=Other" },
+  {
+    label: "Other",
+    verified: 0,
+    needs_review: 1,
+    unverified: 9,
+    total: 10,
+    href: "/app/history?topic=Other",
+  },
   { label: "Mechanics", verified: 40, needs_review: 2, unverified: 3, total: 45 },
 ];
 
@@ -39,15 +46,20 @@ describe("BarChart", () => {
     open();
     const config = lastConfig();
     expect(config.data.labels).toEqual(["Other", "Mechanics"]);
-    expect(config.data.datasets.map((d) => d.label)).toEqual(["Verified", "Needs review", "Unverified"]);
+    expect(config.data.datasets.map((d) => d.label)).toEqual([
+      "Verified",
+      "Needs review",
+      "Unverified",
+    ]);
     expect(config.data.datasets[2]?.data).toEqual([9, 3]);
     expect(config.options?.indexAxis).toBe("y");
   });
 
   it("describes the canvas for screen readers and points to the table", () => {
     open();
-    expect(screen.getByRole("img", { name: /Coverage gaps\. The same numbers are in the table/ }))
-      .toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /Coverage gaps\. The same numbers are in the table/ }),
+    ).toBeInTheDocument();
   });
 
   it("has a table with the same numbers, linking rows that have an href", () => {

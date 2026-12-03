@@ -121,7 +121,8 @@ export interface DashboardStore {
 
 function toError(error: { code?: string; message: string }): DashboardError {
   // 42501: not an admin, or not signed in (the functions aren't granted to signed-out visitors).
-  if (error.code === "42501") return new DashboardError("denied", "Only admins can see the dashboard.");
+  if (error.code === "42501")
+    return new DashboardError("denied", "Only admins can see the dashboard.");
   // 22023: the function refused our input (range, dimension, limit). A bug, so keep the detail.
   if (error.code === "22023") return new DashboardError("bad_request", error.message);
   return new DashboardError("failed", error.message);
@@ -233,19 +234,160 @@ function sampleRows(now: Date = new Date()): SampleRow[] {
   const base = { needs_review: false, matched_card: null, meaning: null };
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   return [
-    { ...base, id: id(1), problem_text: "Two blocks of 4 kg and 6 kg hang over a frictionless pulley. Find the acceleration.", topic: "Mechanics", subtopic: "Dynamics", grade_level: "intro_undergrad", difficulty: "easy", verification: "verified", matched_card: "MECH-DYN-ATWOOD", meaning: "atwood", created_at: hoursAgo(5, now) },
-    { ...base, id: id(2), problem_text: "Atwood machine with masses 3 kg and 5 kg. What is a?", topic: "Mechanics", subtopic: "Dynamics", grade_level: "high_school", difficulty: "easy", verification: "verified", matched_card: "MECH-DYN-ATWOOD", meaning: "atwood", created_at: hoursAgo(30, now) },
-    { ...base, id: id(3), problem_text: "Masses of 2 kg and 7 kg on a pulley. Find the tension.", topic: "Mechanics", subtopic: "Dynamics", grade_level: "high_school", difficulty: "easy", verification: "verified", matched_card: "MECH-DYN-ATWOOD", meaning: "atwood", created_at: hoursAgo(70, now) },
-    { ...base, id: id(4), problem_text: "A ball is thrown at 20 m/s at 30 degrees. How far does it go?", topic: "Mechanics", subtopic: "Kinematics", grade_level: "high_school", difficulty: "easy", verification: "verified", matched_card: "MECH-KIN-PROJECTILE", meaning: "projectile", created_at: hoursAgo(12, now) },
-    { ...base, id: id(5), problem_text: "Projectile launched at 15 m/s, 45 degrees. Find the range.", topic: "Mechanics", subtopic: "Kinematics", grade_level: "high_school", difficulty: "easy", verification: "verified", matched_card: "MECH-KIN-PROJECTILE", meaning: "projectile", created_at: hoursAgo(100, now) },
-    { ...base, id: id(6), problem_text: "Two point charges of 3 microcoulombs are 0.05 m apart. Find the force.", topic: "E&M", subtopic: "Electrostatics", grade_level: "intro_undergrad", difficulty: "easy", verification: "verified", matched_card: "EM-ES-COULOMB", meaning: "coulomb", created_at: hoursAgo(48, now) },
-    { ...base, id: id(7), problem_text: "A 0.5 kg mass on a spring with damping 1.2 kg/s. Find the damped frequency.", topic: "Mechanics", subtopic: "Vibrations and Waves", grade_level: "upper_undergrad", difficulty: "medium", verification: "needs_review", needs_review: true, meaning: "damped", created_at: hoursAgo(20, now) },
-    { ...base, id: id(8), problem_text: "Find the energy levels of an electron in a 1D infinite well of width 1 nm.", topic: "Other", subtopic: "Other", grade_level: "upper_undergrad", difficulty: "medium", verification: "unverified", needs_review: true, meaning: "well", created_at: hoursAgo(60, now) },
-    { ...base, id: id(9), problem_text: "Particle in a box, L = 2 nm. What is the ground-state energy?", topic: "Other", subtopic: "Other", grade_level: "upper_undergrad", difficulty: "medium", verification: "unverified", meaning: "well", created_at: hoursAgo(150, now) },
-    { ...base, id: id(10), problem_text: "A gas expands at constant pressure from 2 L to 5 L. Find the work done.", topic: "Thermodynamics", subtopic: "Laws", grade_level: "intro_undergrad", difficulty: "easy", verification: "unverified", meaning: "gas-work", created_at: hoursAgo(200, now) },
-    { ...base, id: id(11), problem_text: "A solenoid has 500 turns per metre and carries 2 A. Find B inside.", topic: null, subtopic: null, grade_level: null, difficulty: null, verification: "unverified", created_at: hoursAgo(2, now) },
+    {
+      ...base,
+      id: id(1),
+      problem_text:
+        "Two blocks of 4 kg and 6 kg hang over a frictionless pulley. Find the acceleration.",
+      topic: "Mechanics",
+      subtopic: "Dynamics",
+      grade_level: "intro_undergrad",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "MECH-DYN-ATWOOD",
+      meaning: "atwood",
+      created_at: hoursAgo(5, now),
+    },
+    {
+      ...base,
+      id: id(2),
+      problem_text: "Atwood machine with masses 3 kg and 5 kg. What is a?",
+      topic: "Mechanics",
+      subtopic: "Dynamics",
+      grade_level: "high_school",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "MECH-DYN-ATWOOD",
+      meaning: "atwood",
+      created_at: hoursAgo(30, now),
+    },
+    {
+      ...base,
+      id: id(3),
+      problem_text: "Masses of 2 kg and 7 kg on a pulley. Find the tension.",
+      topic: "Mechanics",
+      subtopic: "Dynamics",
+      grade_level: "high_school",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "MECH-DYN-ATWOOD",
+      meaning: "atwood",
+      created_at: hoursAgo(70, now),
+    },
+    {
+      ...base,
+      id: id(4),
+      problem_text: "A ball is thrown at 20 m/s at 30 degrees. How far does it go?",
+      topic: "Mechanics",
+      subtopic: "Kinematics",
+      grade_level: "high_school",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "MECH-KIN-PROJECTILE",
+      meaning: "projectile",
+      created_at: hoursAgo(12, now),
+    },
+    {
+      ...base,
+      id: id(5),
+      problem_text: "Projectile launched at 15 m/s, 45 degrees. Find the range.",
+      topic: "Mechanics",
+      subtopic: "Kinematics",
+      grade_level: "high_school",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "MECH-KIN-PROJECTILE",
+      meaning: "projectile",
+      created_at: hoursAgo(100, now),
+    },
+    {
+      ...base,
+      id: id(6),
+      problem_text: "Two point charges of 3 microcoulombs are 0.05 m apart. Find the force.",
+      topic: "E&M",
+      subtopic: "Electrostatics",
+      grade_level: "intro_undergrad",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "EM-ES-COULOMB",
+      meaning: "coulomb",
+      created_at: hoursAgo(48, now),
+    },
+    {
+      ...base,
+      id: id(7),
+      problem_text: "A 0.5 kg mass on a spring with damping 1.2 kg/s. Find the damped frequency.",
+      topic: "Mechanics",
+      subtopic: "Vibrations and Waves",
+      grade_level: "upper_undergrad",
+      difficulty: "medium",
+      verification: "needs_review",
+      needs_review: true,
+      meaning: "damped",
+      created_at: hoursAgo(20, now),
+    },
+    {
+      ...base,
+      id: id(8),
+      problem_text: "Find the energy levels of an electron in a 1D infinite well of width 1 nm.",
+      topic: "Other",
+      subtopic: "Other",
+      grade_level: "upper_undergrad",
+      difficulty: "medium",
+      verification: "unverified",
+      needs_review: true,
+      meaning: "well",
+      created_at: hoursAgo(60, now),
+    },
+    {
+      ...base,
+      id: id(9),
+      problem_text: "Particle in a box, L = 2 nm. What is the ground-state energy?",
+      topic: "Other",
+      subtopic: "Other",
+      grade_level: "upper_undergrad",
+      difficulty: "medium",
+      verification: "unverified",
+      meaning: "well",
+      created_at: hoursAgo(150, now),
+    },
+    {
+      ...base,
+      id: id(10),
+      problem_text: "A gas expands at constant pressure from 2 L to 5 L. Find the work done.",
+      topic: "Thermodynamics",
+      subtopic: "Laws",
+      grade_level: "intro_undergrad",
+      difficulty: "easy",
+      verification: "unverified",
+      meaning: "gas-work",
+      created_at: hoursAgo(200, now),
+    },
+    {
+      ...base,
+      id: id(11),
+      problem_text: "A solenoid has 500 turns per metre and carries 2 A. Find B inside.",
+      topic: null,
+      subtopic: null,
+      grade_level: null,
+      difficulty: null,
+      verification: "unverified",
+      created_at: hoursAgo(2, now),
+    },
     // Older than 30 days: inside a wider range only.
-    { ...base, id: id(12), problem_text: "A car accelerates from rest at 3 m/s² for 4 s. How far does it go?", topic: "Mechanics", subtopic: "Kinematics", grade_level: "high_school", difficulty: "easy", verification: "verified", matched_card: "MECH-KIN-SUVAT", meaning: "suvat", created_at: hoursAgo(24 * 40, now) },
+    {
+      ...base,
+      id: id(12),
+      problem_text: "A car accelerates from rest at 3 m/s² for 4 s. How far does it go?",
+      topic: "Mechanics",
+      subtopic: "Kinematics",
+      grade_level: "high_school",
+      difficulty: "easy",
+      verification: "verified",
+      matched_card: "MECH-KIN-SUVAT",
+      meaning: "suvat",
+      created_at: hoursAgo(24 * 40, now),
+    },
   ];
 }
 
@@ -319,12 +461,23 @@ export function sampleDashboard(
         const groups = new Map<string, BreakdownRow>();
         for (const r of inRange(range)) {
           const value = valueOf(r) ?? UNTAGGED_VALUE;
-          const g = groups.get(value) ?? { value, total: 0, verified: 0, needs_review: 0, unverified: 0 };
+          const g = groups.get(value) ?? {
+            value,
+            total: 0,
+            verified: 0,
+            needs_review: 0,
+            unverified: 0,
+          };
           g.total += 1;
           g[r.verification] += 1;
           groups.set(value, g);
         }
-        return [...groups.values()].sort(byCountThenValue((g) => g.total, (g) => g.value));
+        return [...groups.values()].sort(
+          byCountThenValue(
+            (g) => g.total,
+            (g) => g.value,
+          ),
+        );
       }),
 
     mostAskedByCard: (range, limit = MOST_ASKED_LIMIT) =>
@@ -343,7 +496,12 @@ export function sampleDashboard(
           groups.set(r.matched_card, g);
         }
         return [...groups.values()]
-          .sort(byCountThenValue((g) => g.total, (g) => g.matched_card))
+          .sort(
+            byCountThenValue(
+              (g) => g.total,
+              (g) => g.matched_card,
+            ),
+          )
           .slice(0, limit);
       }),
 
@@ -360,9 +518,13 @@ export function sampleDashboard(
           groups.set(key, [...(groups.get(key) ?? []), r]);
         }
         // Biggest group first; ties go to the group whose oldest problem came first (as in the SQL).
-        const oldest = (g: SampleRow[]) => g.reduce((a, b) => (a.created_at <= b.created_at ? a : b));
+        const oldest = (g: SampleRow[]) =>
+          g.reduce((a, b) => (a.created_at <= b.created_at ? a : b));
         return [...groups.values()]
-          .sort((a, b) => b.length - a.length || oldest(a).created_at.localeCompare(oldest(b).created_at))
+          .sort(
+            (a, b) =>
+              b.length - a.length || oldest(a).created_at.localeCompare(oldest(b).created_at),
+          )
           .slice(0, limit)
           .map((g) => {
             const rep = oldest(g);

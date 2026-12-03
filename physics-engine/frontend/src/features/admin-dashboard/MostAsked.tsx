@@ -109,7 +109,9 @@ export function MostAsked({
 
       {load.status === "loading" && (
         <p className={pageStyles.status}>
-          {mode === "meaning" ? "Grouping problems by meaning. This can take a few seconds…" : "Loading…"}
+          {mode === "meaning"
+            ? "Grouping problems by meaning. This can take a few seconds…"
+            : "Loading…"}
         </p>
       )}
 
@@ -131,7 +133,9 @@ export function MostAsked({
 
       {load.status === "card" &&
         (load.rows.length === 0 ? (
-          <p className={pageStyles.status}>No problems were solved with a formula card in this range.</p>
+          <p className={pageStyles.status}>
+            No problems were solved with a formula card in this range.
+          </p>
         ) : (
           <ol className={styles.list}>
             {load.rows.map((r) => (
