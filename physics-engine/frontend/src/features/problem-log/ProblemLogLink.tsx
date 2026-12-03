@@ -35,8 +35,13 @@ export function ProblemLogLink({ store = problemLogStore }: { store?: ProblemLog
 
   if (isGuest || !checked || checked.user !== userId || !checked.admin) return null;
   return (
-    <ButtonLink to="/app/history" variant="secondary" size="sm">
-      Problem logs
-    </ButtonLink>
+    <>
+      <ButtonLink to="/app/admin" variant="secondary" size="sm">
+        Dashboard
+      </ButtonLink>
+      <ButtonLink to="/app/history" variant="secondary" size="sm">
+        Problem logs
+      </ButtonLink>
+    </>
   );
 }

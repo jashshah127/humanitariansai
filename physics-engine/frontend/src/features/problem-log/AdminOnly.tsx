@@ -8,7 +8,16 @@ import { useAuth } from "../auth/AuthContext.ts";
  * Shows its children only to admins. The database refuses non-admins anyway; this is so a
  * non-admin sees a clear message instead of an empty page.
  */
-export function AdminOnly({ store, children }: { store: ProblemLogStore; children: ReactNode }) {
+export function AdminOnly({
+  store,
+  children,
+  deniedText = "The problem history is for admins.",
+}: {
+  store: ProblemLogStore;
+  children: ReactNode;
+  /** The sentence under "Admins only". */
+  deniedText?: string;
+}) {
   const { isGuest } = useAuth();
   const [access, setAccess] = useState<"checking" | "admin" | "denied" | "error">("checking");
 
@@ -49,7 +58,7 @@ export function AdminOnly({ store, children }: { store: ProblemLogStore; childre
         <>
           <h1 className={styles.title}>Admins only</h1>
           <p className={styles.status}>
-            The problem history is for admins. <Link to="/app">Back to the workspace</Link>.
+            {deniedText} <Link to="/app">Back to the workspace</Link>.
           </p>
         </>
       )}

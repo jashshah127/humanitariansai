@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { createBrowserRouter, Outlet } from "react-router";
 import LandingPage from "./pages/LandingPage.tsx";
 import type { ComponentType } from "react";
@@ -5,6 +6,8 @@ import NotFoundPage from "./pages/NotFoundPage.tsx";
 import PageLoading from "./pages/PageLoading.tsx";
 import RouteErrorPage from "./pages/RouteErrorPage.tsx";
 import { RequireAuth } from "./features/auth/RequireAuth.tsx";
+// Loaded only when an admin opens it, so other users never download the dashboard or Chart.js.
+const AdminDashboardPage = lazy(() => import("./features/admin-dashboard/AdminDashboardPage.tsx"));
 
 /**
  * Loads a page's code only when the page is first opened, so visitors to the landing page
@@ -43,6 +46,16 @@ export const router = createBrowserRouter([
           {
             path: "/app/history/:id",
             lazy: lazyPage(() => import("./features/problem-log/ProblemLogDetailPage.tsx")),
+          },
+          {
+            path: "/app/admin",
+            element: (
+              <RequireAuth>
+                <Suspense fallback={<p>Loading…</p>}>
+                  <AdminDashboardPage />
+                </Suspense>
+              </RequireAuth>
+            ),
           },
         ],
       },
