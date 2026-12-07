@@ -656,6 +656,53 @@ def alert_tests(alice, admin):
     check("normal user cannot read them (42501)", (st, code(d)), (403, "42501"))
 
 
+def retention_tests(alice, admin):
+    """Data retention: the nightly purge deletes saved problems older than the set period and
+    keeps the rest; the period is a setting, not code; nobody can run the purge or change the
+    setting from a browser. Runs the purge at a fixed 'now' (20 Jan 2026), so with 90 days the
+    cutoff is 22 Oct 2025 -- before every other test's rows."""
+    print("\ndata retention (nightly purge)")
+    (a_tok, _), (adm_tok, _) = alice, admin
+    mark = f"{TEXT_TAG} retention"
+    ids = {}
+    for name, at in [("old", "2025-09-01T10:00:00Z"), ("on the cutoff", "2025-10-22T00:00:00Z"), ("recent", "2026-01-10T10:00:00Z")]:
+        st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{mark} {name}", "created_at": at},
+                     prefer="return=representation", **SERVER)
+        ids[name] = d[0]["id"] if st == 201 else None
+    if None in ids.values():
+        check("server writes the retention test rows", ids, "all written")
+        return
+
+    def alive():
+        st, d = call("GET", f"/rest/v1/problems_log?select=problem_text&problem_text=like.{urllib.request.quote(mark)}*", **SERVER)
+        return sorted(r["problem_text"].split(" retention ")[1] for r in d)
+
+    def keep(days):
+        return call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", body={"keep_days": days}, **SERVER)[0]
+
+    try:
+        keep(400)
+        sql("select public.purge_expired_problems('2026-01-20T00:00:00Z')")
+        check("400-day setting: nothing of ours is old enough to delete", alive(), ["old", "on the cutoff", "recent"])
+        keep(90)
+        n = int(sql("select public.purge_expired_problems('2026-01-20T00:00:00Z')"))
+        check("90-day setting: the old problem is deleted", alive(), ["on the cutoff", "recent"])
+        check("  ...the purge reports how many it deleted", n >= 1, True)
+        check("  ...a problem exactly on the cutoff is kept (only older ones go)", "on the cutoff" in alive(), True)
+        st, d = call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", body={"keep_days": 3}, **SERVER)
+        check("a period under 7 days is refused (23514)", (st, code(d)), (400, "23514"))
+        st, d = call("GET", "/rest/v1/data_retention?select=table_name,keep_days", adm_tok)
+        check("admin can read the setting", (st, d), (200, [{"table_name": "problems_log", "keep_days": 90}]))
+        st, d = call("GET", "/rest/v1/data_retention?select=keep_days", a_tok)
+        check("normal user can't read it (0 rows)", (st, len(d) if st == 200 else d), (200, 0))
+        st, d = call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", adm_tok, {"keep_days": 3650})
+        check("admin can't change it from a browser (42501)", (st, code(d)), (403, "42501"))
+        st, _ = call("POST", "/rest/v1/rpc/purge_expired_problems", adm_tok, {})
+        check("nobody can run the purge from a browser", st in (401, 403, 404), True)
+    finally:
+        keep(90)
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -780,6 +827,7 @@ if __name__ == "__main__":
         most_asked_by_meaning_tests(alice, admin)
         trend_tests(alice, admin)
         alert_tests(alice, admin)
+        retention_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
