@@ -3,7 +3,7 @@
 -- dashboard_export(from, to) returns every dashboard number for a date range as ONE table with
 -- the same columns on every row, so it becomes one clean spreadsheet:
 --   section, value, total, verified, needs_review, unverified
---   summary | all problems | 6 | 3 | 1 | 2
+--   summary | all problems | 6 | 3 | 1 | 2      (also tagged, untagged, awaiting review, not embedded)
 --   topic   | Mechanics    | 3 | 2 | 1 | 0     ...and the same for subtopic, grade_level, difficulty
 --
 -- The CSV itself needs no extra code: the database API returns any function's rows as CSV when
@@ -39,7 +39,8 @@ begin
     cross join lateral (values (1, 'all problems', true),
                                (2, 'tagged', l.topic is not null),
                                (3, 'untagged', l.topic is null),
-                               (4, 'awaiting review', l.needs_review)) as s(ord, label, hit)
+                               (4, 'awaiting review', l.needs_review),
+                               (5, 'not embedded', l.embedding is null)) as s(ord, label, hit)
     where l.created_at >= p_from and l.created_at < p_to
     group by s.ord, s.label
     order by s.ord;

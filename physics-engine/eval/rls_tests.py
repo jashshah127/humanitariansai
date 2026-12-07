@@ -365,7 +365,8 @@ def dashboard_tests(alice, admin):
     check("export: headline rows, each split by badge",
           {k: v for k, v in got.items() if k[0] == "summary"} if st == 200 else got,
           {("summary", "all problems"): (6, 3, 1, 2), ("summary", "tagged"): (5, 3, 1, 1),
-           ("summary", "untagged"): (1, 0, 0, 1), ("summary", "awaiting review"): (1, 0, 0, 1)})
+           ("summary", "untagged"): (1, 0, 0, 1), ("summary", "awaiting review"): (1, 0, 0, 1),
+           ("summary", "not embedded"): (6, 3, 1, 2)})
     check("export: topic rows match the topic breakdown",
           {k[1]: v for k, v in got.items() if k[0] == "topic"} if st == 200 else got,
           {"Mechanics": (3, 2, 1, 0), "E&M": (1, 1, 0, 0), "Other": (1, 0, 0, 1), "untagged": (1, 0, 0, 1)})
