@@ -1046,6 +1046,30 @@ def problem_logging_rules():
     gate.set()
     logger.wait()
 
+    # Load-test finding (Dec 2026): slow AI calls must not cost saved records. Tagging is held shut
+    # while 30 solves arrive; the enrich queue holds only 5, yet every problem is saved.
+    tag_gate = threading.Event()
+
+    def llm_slow(prompt, schema):
+        tag_gate.wait(5)
+        return llm_ok(prompt, schema)
+
+    s = FakeStore()
+    logger = ProblemLogger(s, llm=llm_slow, enrich_maxsize=5)
+    for i in range(30):
+        logger.submit(f"burst {i}", unsolved)
+    for _ in range(300):                          # saving runs on while tagging is stuck
+        if len(s.inserts) == 30:
+            break
+        threading.Event().wait(0.01)
+    saved_while_stuck = len(s.inserts)
+    tag_gate.set()
+    logger.wait()
+    cases["burst with slow AI: all saved, extra left for backfill"] = (
+        (saved_while_stuck, logger.dropped, logger.outcomes.get("deferred", 0) > 0,
+         logger.outcomes.get("tagged", 0) + logger.outcomes.get("deferred", 0)),
+        (30, 0, True, 30))
+
     with _EnvPatch(SUPABASE_URL="http://supabase.test", SUPABASE_SECRET_KEY=None):
         cases["off without the secret key"] = (configured(), False)
 
@@ -1082,7 +1106,7 @@ def problem_logging_rules():
     if wrong:
         return False, f"wrong for: {wrong}"
     return True, ("stored cleaned + untagged, then tagged; model down -> untagged; worker survives errors; "
-                  "full queue drops; /solve never waits")
+                  "full queue drops; slow AI never costs a saved record; /solve never waits")
 
 def spa_deep_links():
     """Page routes (/login, /reset-password, /app/history/42) must get index.html so React

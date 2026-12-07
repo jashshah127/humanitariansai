@@ -555,6 +555,10 @@ def most_asked_by_meaning_tests(alice, admin):
     # never on one: a cutoff equal to a score is decided by rounding, not by the code.
     check("a stricter cutoff (0.985) splits the looser group", groups({"p_min_similarity": 0.985}), (200, [3, 1, 1, 1]))
     check("limit 1 returns only the biggest group", groups({"p_limit": 1}), (200, [3]))
+    # Load-test fix: neighbours are looked for only inside the sample (the newest p_max_rows), so the
+    # work stays bounded. The newest 3 (circuit, ramp 2, pulley 3) aren't alike -> three groups of 1.
+    # The old unbounded version matched them against older rows too and gave [3, 2, 1].
+    check("p_max_rows 3: only the newest 3 are compared", groups({"p_max_rows": 3}), (200, [1, 1, 1]))
     check("cutoff below 0.5 is refused (22023)", groups({"p_min_similarity": 0.3}), (400, "22023"))
     check("normal user is refused (42501)", groups({}, a_tok), (403, "42501"))
 

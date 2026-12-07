@@ -126,17 +126,20 @@ def embed_row(row_id, clean, store, embedder):
     return "embedded"
 
 
-def log_and_tag(query, result, store, llm=None, embedder=None, outcomes=None):
-    """Steps 1-4 for one solve, then the embedding if an `embedder` is given. Returns
-    "skipped", "untagged" or "tagged"; the embedding result is counted in `outcomes` (a dict)
-    when one is passed. Tagging and embedding are independent: either can fail alone.
-    A store failure raises LogError (the worker reports it and carries on)."""
+def save_row(query, result, store):
+    """Step 1-2: clean and insert the untagged row. Returns (row_id, clean_text, solution), or None
+    for an empty query. A store failure raises LogError."""
     if not (query or "").strip():
-        return "skipped"
+        return None
     row, clean = build_row(query, result)
-    row_id = store.insert(row)
+    return store.insert(row), clean, result.get("trace")
+
+
+def enrich_row(row_id, clean, solution, store, llm=None, embedder=None, outcomes=None, lock=None):
+    """Steps 3-4 plus the embedding. Returns "tagged" or "untagged"; the embedding result is counted
+    in `outcomes` when given. Tagging and embedding are independent: either can fail alone."""
     try:
-        c = classify(clean, solution=result.get("trace"), llm=llm)
+        c = classify(clean, solution=solution, llm=llm)
         store.update(row_id, tag_fields(c))
         tag_outcome = "tagged"
     except ClassifyError as e:   # counted, just not tagged; a later run can fill it in
@@ -145,20 +148,51 @@ def log_and_tag(query, result, store, llm=None, embedder=None, outcomes=None):
     if embedder is not None:
         e = embed_row(row_id, clean, store, embedder)
         if outcomes is not None:
-            outcomes[e] = outcomes.get(e, 0) + 1
+            if lock:
+                with lock:
+                    outcomes[e] = outcomes.get(e, 0) + 1
+            else:
+                outcomes[e] = outcomes.get(e, 0) + 1
     return tag_outcome
 
 
-class ProblemLogger:
-    """One background worker behind a bounded queue. submit() never blocks or raises."""
+def log_and_tag(query, result, store, llm=None, embedder=None, outcomes=None):
+    """Save, then tag and embed, in one go (used by tests and one-off callers; the live worker runs
+    the two halves on separate queues). Returns "skipped", "untagged" or "tagged"."""
+    saved = save_row(query, result, store)
+    if saved is None:
+        return "skipped"
+    row_id, clean, solution = saved
+    return enrich_row(row_id, clean, solution, store, llm, embedder, outcomes)
 
-    def __init__(self, store, llm=None, maxsize=100, embedder=None):
+
+class ProblemLogger:
+    """Two background workers behind bounded queues. submit() never blocks or raises.
+
+    Found by the load test (Dec 2026): with ONE queue for saving and tagging together, a burst of
+    150 solves lost 50 records -- the queue filled with problems waiting for the slow AI calls, so new
+    problems were turned away before they were even saved. Now:
+      save queue (default 1,000)  -> insert the row, cleaned and untagged (~10 ms each). This is what
+                                     must never be lost.
+      enrich queue (default 100)  -> tag and embed it (~0.5 s of AI calls). If this queue is full, the
+                                     row simply stays untagged and backfill.py fills it in later
+                                     (counted as "deferred").
+    Only if the SAVE queue is full is a problem dropped (counted in `dropped`)."""
+
+    def __init__(self, store, llm=None, maxsize=1000, embedder=None, enrich_maxsize=100):
         self.store, self.llm = store, llm or GeminiClassifierLLM()
         self.embedder = embedder     # None = don't embed
-        self._q = queue.Queue(maxsize=maxsize)
+        self._q = queue.Queue(maxsize=maxsize)                  # save queue
+        self._enrich = queue.Queue(maxsize=enrich_maxsize)      # tag + embed queue
         self.dropped = 0
-        self.outcomes = {}       # "tagged"/"untagged"/"skipped"/"failed" -> count
+        self.outcomes = {}       # "tagged"/"untagged"/"skipped"/"failed"/"deferred"/... -> count
+        self._lock = threading.Lock()
         threading.Thread(target=self._run, name="problem-log", daemon=True).start()
+        threading.Thread(target=self._run_enrich, name="problem-log-enrich", daemon=True).start()
+
+    def _count(self, outcome):
+        with self._lock:
+            self.outcomes[outcome] = self.outcomes.get(outcome, 0) + 1
 
     def submit(self, query, result):
         try:
@@ -170,18 +204,35 @@ class ProblemLogger:
         while True:
             query, result = self._q.get()
             try:
-                outcome = log_and_tag(query, result, self.store, self.llm,
-                                      embedder=self.embedder, outcomes=self.outcomes)
+                saved = save_row(query, result, self.store)
+                if saved is None:
+                    self._count("skipped")
+                else:
+                    try:
+                        self._enrich.put_nowait(saved)
+                    except queue.Full:
+                        self._count("deferred")     # saved, untagged; backfill.py tags it later
             except Exception:    # one bad entry must never stop the worker
                 traceback.print_exc()
-                outcome = "failed"
-            self.outcomes[outcome] = self.outcomes.get(outcome, 0) + 1
-            self._q.task_done()  # last, so wait() returns only after the count is in
+                self._count("failed")
+            self._q.task_done()
+
+    def _run_enrich(self):
+        while True:
+            row_id, clean, solution = self._enrich.get()
+            try:
+                self._count(enrich_row(row_id, clean, solution, self.store, self.llm,
+                                       self.embedder, self.outcomes, self._lock))
+            except Exception:
+                traceback.print_exc()
+                self._count("failed")
+            self._enrich.task_done()
 
     def wait(self):
-        """Block until every submitted entry is processed (tests and shutdown only)."""
+        """Block until every submitted entry is saved and enriched (tests and shutdown only)."""
         self._q.join()
+        self._enrich.join()
 
     def pending(self):
         """Entries queued or in progress -- lets an operator see the worker has caught up."""
-        return self._q.unfinished_tasks
+        return self._q.unfinished_tasks + self._enrich.unfinished_tasks
