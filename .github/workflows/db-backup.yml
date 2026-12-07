@@ -41,14 +41,26 @@ jobs:
       PG_IMAGE: postgres:17
       VECTOR_IMAGE: pgvector/pgvector:pg17
     steps:
-      - name: Check the secrets are set
+      - name: Check the secrets and clean the address
         run: |
           test -n "$SUPABASE_DB_URL" || { echo "SUPABASE_DB_URL is not set"; exit 1; }
           test -n "$BACKUP_PASSPHRASE" || { echo "BACKUP_PASSPHRASE is not set"; exit 1; }
+          # remove stray spaces, line breaks and quotation marks that a copy and paste can add
+          URL=$(printf '%s' "$SUPABASE_DB_URL" | sed -e 's/[[:space:]]//g' -e "s/^['\"]//" -e "s/['\"]\$//")
+          echo "::add-mask::$URL"
+          case "$URL" in
+            postgresql://*|postgres://*) ;;
+            *) echo "SUPABASE_DB_URL must start with postgresql:// and it does not"; exit 1 ;;
+          esac
+          echo "DB_URL=$URL" >> "$GITHUB_ENV"
+          echo "Connecting to: ${URL##*@}"
+
+      - name: Check the connection
+        run: docker run --rm "$PG_IMAGE" psql "$DB_URL" -At -c "select current_user"
 
       - name: Dump the database
         run: |
-          docker run --rm "$PG_IMAGE" pg_dump "$SUPABASE_DB_URL" -Fc --no-owner --no-privileges > backup.dump
+          docker run --rm "$PG_IMAGE" pg_dump "$DB_URL" -Fc --no-owner --no-privileges > backup.dump
           ls -l backup.dump
 
       - name: Restore into a clean database
@@ -74,9 +86,9 @@ jobs:
 
       - name: Compare row counts with the live database
         run: |
-          Q=$(docker run --rm "$PG_IMAGE" psql "$SUPABASE_DB_URL" -At -c "select string_agg(format('select %L as t, count(*) as n from public.%I', table_name, table_name), ' union all ' order by table_name) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
+          Q=$(docker run --rm "$PG_IMAGE" psql "$DB_URL" -At -c "select string_agg(format('select %L as t, count(*) as n from public.%I', table_name, table_name), ' union all ' order by table_name) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
           test -n "$Q" || { echo "No public tables found"; exit 1; }
-          docker run --rm "$PG_IMAGE" psql "$SUPABASE_DB_URL" -At -c "$Q order by 1" > source-counts.txt
+          docker run --rm "$PG_IMAGE" psql "$DB_URL" -At -c "$Q order by 1" > source-counts.txt
           docker exec restore psql -U postgres -d restore_test -At -c "$Q order by 1" > restored-counts.txt
           echo "Row counts in the live database:"
           cat source-counts.txt
