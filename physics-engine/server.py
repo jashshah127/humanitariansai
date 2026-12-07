@@ -151,6 +151,23 @@ def api_solve(body):
     return d
 
 
+# Sent on every response (security review, Dec 2026):
+#   nosniff         the browser must not guess a file's type (a text reply can't run as script)
+#   frame-ancestors / X-Frame-Options   no other site may show the app inside a frame
+#                   (stops "clickjacking": tricking a user into clicking through an invisible page)
+#   Referrer-Policy other sites see only our domain, never a full page address
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+# Largest request body accepted. The biggest real body is a /grade with a parsed problem
+# (a few KB); without a cap, one request could make the server read gigabytes into memory.
+MAX_BODY_BYTES = 64 * 1024
+
+
 def _rate_limited(handler):
     """Checks the global Gemini quota limiter. Returns True on success; sends a
     429 with Retry-After and returns False on failure. Runs AFTER auth (see do_POST),
@@ -161,6 +178,8 @@ def _rate_limited(handler):
         handler.send_header("Content-Type", "application/json")
         handler.send_header("Retry-After", str(int(wait) + 1))
         handler.send_header("Access-Control-Allow-Origin", "*")
+        for name, value in SECURITY_HEADERS.items():
+            handler.send_header(name, value)
         body = json.dumps({
             "error": "rate limit exceeded -- protecting shared Gemini free-tier quota",
             "retry_after_seconds": round(wait, 1),
@@ -510,6 +529,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Access-Control-Allow-Origin", "*")
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
         for name, value in (headers or {}).items():   # cache policy, gzip, Vary
             self.send_header(name, value)
         self.end_headers()
@@ -545,9 +566,9 @@ class Handler(BaseHTTPRequestHandler):
             if static_files.built() and "." not in path.rsplit("/", 1)[-1]:
                 return self._send_bytes(200, *static_files.serve("/index.html", enc))
             return self._send(404, {"error": "not found"})
-        except Exception as e:
-            traceback.print_exc()
-            return self._send(500, {"error": str(e)})
+        except Exception:
+            traceback.print_exc()   # details stay in the server log, never in the reply
+            return self._send(500, {"error": "Something went wrong on the server."})
 
     def do_HEAD(self):
         """Same status and headers as GET, without the body (uptime monitors, some crawlers)."""
@@ -555,11 +576,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, {"error": "invalid Content-Length"})
+        if length < 0:
+            return self._send(400, {"error": "invalid Content-Length"})
+        if length > MAX_BODY_BYTES:      # refused before reading a single byte of it
+            return self._send(413, {"error": "request too large"})
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
-        except json.JSONDecodeError:
+        except ValueError:               # bad JSON, or bytes that aren't valid text
             return self._send(400, {"error": "invalid JSON body"})
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "the JSON body must be an object"})
         try:
             if path == "/solve":
                 if not _authenticate(self):

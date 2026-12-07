@@ -142,14 +142,14 @@ def profiles_tests(alice, bob):
     st, d = call("GET", f"/rest/v1/profiles?select=id&id=eq.{a_id}", b_tok)
     check("bob cannot read alice's profile (0 rows)", (st, len(d)), (200, 0))
     st, d = call("PATCH", f"/rest/v1/profiles?id=eq.{b_id}", b_tok, {"role": "admin"}, prefer="return=representation")
-    check("bob promoting himself via the table changes 0 rows", (st, d), (200, []))
+    check("bob promoting himself via the table is refused (42501)", (st, code(d)), (403, "42501"))
     check("  ...bob is still user", role_of(b_id), "user")
     st, d = call("PATCH", f"/rest/v1/profiles?id=eq.{a_id}", b_tok, {"role": "admin"}, prefer="return=representation")
-    check("bob changing alice's role via the table changes 0 rows", (st, d), (200, []))
+    check("bob changing alice's role via the table is refused (42501)", (st, code(d)), (403, "42501"))
     st, d = call("POST", "/rest/v1/profiles", b_tok, {"id": str(uuid.uuid4()), "role": "admin"})
     check("bob inserting a fake profile is rejected (42501)", (st, code(d)), (403, "42501"))
     st, d = call("GET", "/rest/v1/profiles?select=id")
-    check("no login: reads 0 profiles", (st, len(d)), (200, 0))
+    check("no login: refused, cannot read profiles (42501)", (st, code(d)), (401, "42501"))
 
 
 def topics_tests(alice):
@@ -157,7 +157,7 @@ def topics_tests(alice):
     st, d = call("GET", "/rest/v1/topics?select=topic", alice[0])
     check("signed-in user reads all 17 topic pairs", (st, len(d)), (200, 17))
     st, d = call("GET", "/rest/v1/topics?select=topic")
-    check("no login: reads 0 topics", (st, len(d)), (200, 0))
+    check("no login: refused, cannot read topics (42501)", (st, code(d)), (401, "42501"))
     st, d = call("POST", "/rest/v1/topics", alice[0], {"topic": "Fake", "subtopic": "Fake"})
     check("signed-in user cannot add topics (42501)", (st, code(d)), (403, "42501"))
 
@@ -703,6 +703,30 @@ def retention_tests(alice, admin):
         keep(90)
 
 
+def privilege_tests():
+    """Least privilege (security review): browser roles hold only what the app uses. Checked in
+    the catalog, because some privileges (TRUNCATE) can't even be attempted through the API."""
+    print("\nleast privilege (security review)")
+
+    def has(role, table, priv):
+        return sql(f"select has_table_privilege('{role}', 'public.{table}', '{priv}')") == "t"
+
+    tables = ["profiles", "topics", "problems_log", "admin_alerts", "guest_usage", "guest_daily_usage"]
+    check("signed-out visitors hold no privilege on any app table",
+          [t for t in tables for pr in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE") if has("anon", t, pr)], [])
+    check("signed-in users can never DELETE or TRUNCATE app tables",
+          [t for t in tables for pr in ("DELETE", "TRUNCATE") if has("authenticated", t, pr)], [])
+    check("signed-in users read only profiles, topics, problems_log, admin_alerts",
+          sorted(t for t in tables if has("authenticated", t, "SELECT")), ["admin_alerts", "problems_log", "profiles", "topics"])
+    check("trigger functions can't be executed by browser roles",
+          sql("select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated']) r, "
+              "unnest(array['public.handle_new_user()','public.problems_log_stamp_admin_edit()']::regprocedure[]) f"), "f")
+    check("every security-definer function pins its search_path",
+          sql("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+              "where n.nspname = 'public' and p.prosecdef and not exists "
+              "(select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')"), "0")
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -828,6 +852,7 @@ if __name__ == "__main__":
         trend_tests(alice, admin)
         alert_tests(alice, admin)
         retention_tests(alice, admin)
+        privilege_tests()
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:

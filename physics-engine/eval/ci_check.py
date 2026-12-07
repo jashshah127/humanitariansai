@@ -901,6 +901,54 @@ def similar_route_order():
     return True, "admin checked before the limiter and the embed call; non-admin/minted/no token refused for free"
 
 
+def server_hardening():
+    """Security review: every reply carries the security headers; oversized, malformed and
+    non-object bodies are refused before any work; a crash never sends its error text."""
+    import io
+    import json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+
+    def handler(method, path, body=b"", length=None):
+        h = server.Handler.__new__(server.Handler)
+        h.command, h.path, h.rfile, h.wfile = method, path, io.BytesIO(body), io.BytesIO()
+        h.headers = {"Content-Length": str(len(body) if length is None else length)}
+        out = {"status": None, "headers": {}}
+        h.send_response = lambda code, msg=None: out.update(status=code)
+        h.send_header = lambda k, v: out["headers"].__setitem__(k, v)
+        h.end_headers = lambda: None
+        return h, out
+
+    def run(method, path, body=b"", length=None):
+        h, out = handler(method, path, body, length)
+        getattr(h, f"do_{method}")()
+        out["body"] = h.wfile.getvalue()
+        return out
+
+    cases = {}
+    r = run("GET", "/health")
+    cases["security headers on a normal reply"] = (
+        {k: r["headers"].get(k) for k in server.SECURITY_HEADERS}, server.SECURITY_HEADERS)
+    cases["body over 64 KB refused (413), unread"] = (run("POST", "/solve", b"", length=10_000_000)["status"], 413)
+    cases["bad Content-Length refused (400)"] = (run("POST", "/solve", b"", length="lots")["status"], 400)
+    cases["invalid text refused (400)"] = (run("POST", "/solve", b"\xff\xfe{")["status"], 400)
+    cases["a JSON list instead of an object refused (400)"] = (run("POST", "/solve", b"[1, 2]")["status"], 400)
+    saved = server.api_health
+    server.api_health = lambda: (_ for _ in ()).throw(RuntimeError("SECRET internal detail /etc/passwd"))
+    try:
+        import contextlib
+        with contextlib.redirect_stderr(io.StringIO()):
+            r = run("GET", "/health")
+    finally:
+        server.api_health = saved
+    cases["a crash answers 500 without its error text"] = ((r["status"], b"SECRET" in r["body"]), (500, False))
+    cases["  ...and still carries the security headers"] = ("X-Frame-Options" in r["headers"], True)
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "security headers on every reply; >64 KB, bad length, bad text, non-object refused; crash text never sent"
+
+
 def model_settings():
     """GEMINI_PARSE_MODEL / GEMINI_TAG_MODELS override the pinned models; unset keeps
     the defaults unchanged."""
@@ -1319,6 +1367,7 @@ if __name__ == "__main__":
     check("backfill", backfill_rules)
     check("similar search", similar_search_rules)
     check("similar route order", similar_route_order)
+    check("server hardening", server_hardening)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     check("static compression, caching, HEAD", static_serving_rules)
