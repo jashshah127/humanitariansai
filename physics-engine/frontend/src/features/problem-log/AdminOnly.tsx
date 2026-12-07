@@ -8,7 +8,16 @@ import { useAuth } from "../auth/AuthContext.ts";
  * Shows its children only to admins. The database refuses non-admins anyway; this is so a
  * non-admin sees a clear message instead of an empty page.
  */
-export function AdminOnly({ store, children }: { store: ProblemLogStore; children: ReactNode }) {
+export function AdminOnly({
+  store,
+  children,
+  deniedText = "The problem history is for admins.",
+}: {
+  store: ProblemLogStore;
+  children: ReactNode;
+  /** The sentence under "Admins only". */
+  deniedText?: string;
+}) {
   const { isGuest } = useAuth();
   const [access, setAccess] = useState<"checking" | "admin" | "denied" | "error">("checking");
 
@@ -29,7 +38,19 @@ export function AdminOnly({ store, children }: { store: ProblemLogStore; childre
     };
   }, [store, isGuest]);
   const shown = isGuest ? "denied" : access;
-  if (shown === "admin") return <>{children}</>;
+  if (shown === "admin") {
+    return (
+      <>
+        {store.sample && (
+          <p role="note" className={styles.sampleNote}>
+            Sample data: these are made-up problems for building the page, not real ones. Remove
+            VITE_HISTORY_SOURCE=sample to use the real database.
+          </p>
+        )}
+        {children}
+      </>
+    );
+  }
   return (
     <main className={styles.page}>
       {shown === "checking" && <p className={styles.status}>Checking access…</p>}
@@ -37,7 +58,7 @@ export function AdminOnly({ store, children }: { store: ProblemLogStore; childre
         <>
           <h1 className={styles.title}>Admins only</h1>
           <p className={styles.status}>
-            The problem history is for admins. <Link to="/app">Back to the workspace</Link>.
+            {deniedText} <Link to="/app">Back to the workspace</Link>.
           </p>
         </>
       )}

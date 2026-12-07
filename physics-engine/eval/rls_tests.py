@@ -334,7 +334,9 @@ def dashboard_tests(alice, admin):
     check("summary counts every row in the range",
           (st, d[0] if st == 200 else d),
           (200, {"total": 6, "verified": 3, "needs_review": 1, "unverified": 2,
-                 "tagged": 5, "untagged": 1, "awaiting_review": 1}))
+                 "tagged": 5, "untagged": 1, "awaiting_review": 1, "not_embedded": 6}))
+    check("  ...embedding count is readable by an admin (column permissions)",
+          st == 200 and "not_embedded" in (d[0] if st == 200 and d else {}), True)
     st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"})
     check("topic breakdown: per topic and badge, untagged kept",
           (st, {r["value"]: (r["total"], r["verified"], r["needs_review"], r["unverified"]) for r in d} if st == 200 else d),

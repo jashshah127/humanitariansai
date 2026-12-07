@@ -1,0 +1,125 @@
+/* Admin dashboard. Tokens only, same rules as problemLog.module.css: element rules from
+   legacy/styles.css still load globally, so properties they set are set again here. */
+
+.page {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-6);
+}
+
+.header {
+  margin-bottom: var(--space-6);
+}
+.back {
+  display: inline-block;
+  margin-bottom: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-brand);
+}
+.title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.lead {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--color-text-muted);
+}
+
+.controls {
+  max-width: 14rem;
+  margin-bottom: var(--space-6);
+}
+
+.status {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  color: var(--color-text);
+}
+.notice p {
+  margin: 0;
+}
+
+/* ---- Sections ---- */
+.section {
+  margin-bottom: var(--space-8);
+}
+.sectionTitle {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.footnote {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* ---- Headline numbers ---- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+.stat {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.stat[data-tone="verified"] {
+  border-color: var(--color-verified-border);
+}
+.stat[data-tone="review"] {
+  border-color: var(--color-review-border);
+}
+.stat[data-tone="unverified"] {
+  border-color: var(--color-unverified-border);
+}
+.statLabel {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.statValue {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  color: var(--color-text);
+}
+.statShare {
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-muted);
+}
+.statExtra {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+}
+.statLink {
+  color: var(--color-brand);
+}
+
+@media (max-width: 40rem) {
+  .page {
+    padding: var(--space-8) var(--space-4);
+  }
+  .controls {
+    max-width: none;
+  }
+}

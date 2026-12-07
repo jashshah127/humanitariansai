@@ -60,9 +60,12 @@
   --text-lg: 1.125rem; /* 18px — lead text, matches the site's body */
   --text-xl: 1.5rem; /* 24px — card titles */
   --text-2xl: 2.25rem; /* 36px — page headings */
+  --text-display: clamp(2.25rem, 1.5rem + 3vw, 3.5rem); /* landing headline: 36–56px */
 
   --leading-tight: 1.25;
   --leading-normal: 1.6;
+  --leading-display: 1.1; /* very large headlines only */
+  --tracking-display: -0.02em; /* tightens very large headlines */
 
   --weight-regular: 400;
   --weight-medium: 500;

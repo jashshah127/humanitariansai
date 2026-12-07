@@ -23,6 +23,14 @@ describe("ProblemLogLink", () => {
     );
   });
 
+  it("shows admins a link to the dashboard too", async () => {
+    show();
+    expect(await screen.findByRole("link", { name: "Dashboard" })).toHaveAttribute(
+      "href",
+      "/app/admin",
+    );
+  });
+
   it("shows nothing to a non-admin", async () => {
     const store = sampleProblemLog(undefined, { admin: false });
     const check = vi.spyOn(store, "isAdmin");
@@ -30,6 +38,7 @@ describe("ProblemLogLink", () => {
     await waitFor(() => expect(check).toHaveBeenCalled());
     await waitFor(() => Promise.resolve()); // let the answer arrive inside act()
     expect(screen.queryByRole("link", { name: "Problem logs" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
   });
 
   it("shows nothing when the check fails", async () => {
@@ -37,5 +46,6 @@ describe("ProblemLogLink", () => {
     show({ ...sampleProblemLog(), isAdmin: () => Promise.reject(new Error("down")) });
     await waitFor(() => expect(console.warn).toHaveBeenCalled());
     expect(screen.queryByRole("link", { name: "Problem logs" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
   });
 });

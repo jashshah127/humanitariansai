@@ -1,54 +1,74 @@
-import { createBrowserRouter, Navigate } from "react-router";
-import WorkspacePage from "./features/workspace/WorkspacePage.tsx";
-import DesignPreviewPage from "./pages/DesignPreviewPage.tsx";
+import { lazy, Suspense } from "react";
+import { createBrowserRouter, Outlet } from "react-router";
+import LandingPage from "./pages/LandingPage.tsx";
+import type { ComponentType } from "react";
 import NotFoundPage from "./pages/NotFoundPage.tsx";
+import PageLoading from "./pages/PageLoading.tsx";
 import RouteErrorPage from "./pages/RouteErrorPage.tsx";
-import LoginPage from "./features/auth/LoginPage.tsx";
-import SignupPage from "./features/auth/SignupPage.tsx";
-import ResetPasswordPage from "./features/auth/ResetPasswordPage.tsx";
 import { RequireAuth } from "./features/auth/RequireAuth.tsx";
-import ProblemLogPage from "./features/problem-log/ProblemLogPage.tsx";
-import ProblemLogDetailPage from "./features/problem-log/ProblemLogDetailPage.tsx";
+// Loaded only when an admin opens it, so other users never download the dashboard or Chart.js.
+const AdminDashboardPage = lazy(() => import("./features/admin-dashboard/AdminDashboardPage.tsx"));
 
-// // "/" sends everyone to the workspace at /app (the old app is retired).
-// doesn't change while /app is being tested.
-// "/app" is the new workspace (see docs/frontend-ia.md).
-// Until server.py serves index.html for unknown paths (blocker B3),
-// refreshing /app on the deployed site returns 404. Locally, Vite handles it.
+/**
+ * Loads a page's code only when the page is first opened, so visitors to the landing page
+ * don't download the workspace, KaTeX, the diagrams or the admin pages.
+ */
+function lazyPage(load: () => Promise<{ default: ComponentType }>) {
+  return async () => ({ Component: (await load()).default });
+}
+
+// "/" is the public landing page; "/app" is the workspace (see docs/frontend-ia.md).
+// server.py serves index.html for page routes, so refreshing any page works when deployed.
 export const router = createBrowserRouter([
   {
     // Catches a crash on any page below and shows RouteErrorPage instead.
     errorElement: <RouteErrorPage />,
+    // Shown while the first page's code downloads (pages load on demand).
+    HydrateFallback: PageLoading,
     children: [
-      { path: "/", element: <Navigate to="/app" replace /> },
+      { path: "/", element: <LandingPage /> },
       {
-        path: "/app",
+        // Every page below needs a sign-in: one RequireAuth for all of them.
         element: (
           <RequireAuth>
-            <WorkspacePage />
+            <Outlet />
           </RequireAuth>
         ),
+        children: [
+          {
+            path: "/app",
+            lazy: lazyPage(() => import("./features/workspace/WorkspacePage.tsx")),
+          },
+          {
+            path: "/app/history",
+            lazy: lazyPage(() => import("./features/problem-log/ProblemLogPage.tsx")),
+          },
+          {
+            path: "/app/history/:id",
+            lazy: lazyPage(() => import("./features/problem-log/ProblemLogDetailPage.tsx")),
+          },
+          {
+            path: "/app/admin",
+            element: (
+              <RequireAuth>
+                <Suspense fallback={<p>Loading…</p>}>
+                  <AdminDashboardPage />
+                </Suspense>
+              </RequireAuth>
+            ),
+          },
+        ],
       },
+      { path: "/login", lazy: lazyPage(() => import("./features/auth/LoginPage.tsx")) },
+      { path: "/signup", lazy: lazyPage(() => import("./features/auth/SignupPage.tsx")) },
       {
-        path: "/app/history",
-        element: (
-          <RequireAuth>
-            <ProblemLogPage />
-          </RequireAuth>
-        ),
+        path: "/reset-password",
+        lazy: lazyPage(() => import("./features/auth/ResetPasswordPage.tsx")),
       },
-      {
-        path: "/app/history/:id",
-        element: (
-          <RequireAuth>
-            <ProblemLogDetailPage />
-          </RequireAuth>
-        ),
-      },
-      { path: "/login", element: <LoginPage /> },
-      { path: "/signup", element: <SignupPage /> },
-      { path: "/reset-password", element: <ResetPasswordPage /> },
-      { path: "/design", element: <DesignPreviewPage /> },
+      // Internal design preview: development only. The production build drops it entirely.
+      ...(import.meta.env.DEV
+        ? [{ path: "/design", lazy: lazyPage(() => import("./pages/DesignPreviewPage.tsx")) }]
+        : []),
       { path: "*", element: <NotFoundPage /> },
     ],
   },

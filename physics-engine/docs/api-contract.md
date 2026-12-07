@@ -3,7 +3,7 @@
 What the frontend calls, what it sends, and what comes back, including every error it should handle.
 For *why* it works this way (token checks, roles, RLS), see [auth-architecture.md](auth-architecture.md).
 
-**Status (2026-11-30):** matches `server.py` on branch `feature-shailly-dashboard`. No keys or project URLs appear here.
+**Status (2026-12-02):** updated for guest access, `/similar` and the admin dashboard (PR #14 and after). No keys or project URLs appear here.
 
 ---
 
@@ -13,6 +13,7 @@ For *why* it works this way (token checks, roles, RLS), see [auth-architecture.m
 |---|---|---|
 | Sign up, sign in, sign out, reset password, refresh the session | **Supabase Auth**, directly | `@supabase/supabase-js` (`frontend/src/api/supabase.ts`) |
 | Solve, parse, grade, "who am I" | **`server.py`** | `fetch` with `Authorization: Bearer <access token>` |
+| Admin dashboard numbers, problem history, "most asked" | **Supabase database**, directly | `supabase.rpc(...)` and `supabase.from("problems_log")`. Admins only, enforced by the database (section 6) |
 
 `server.py` never sees a password and never issues a token. It only checks the token the browser sends.
 
@@ -71,15 +72,17 @@ origin that carries `Authorization` will fail. This works because:
 | `POST /solve` | **Yes** | `{"query": str, "session_id": str, "render": "solve" \| "tutor"}` | The solve result (`frontend/src/api/types.ts`, `engine/physics_mode_api.json`) |
 | `POST /parse` | **Yes** | `{"query": str}` | `{"gradable": bool, "reason"?, "unknowns", "given", "parsed"}` |
 | `POST /grade` | **Yes** | `{"query": str, "parsed": <from /parse>, "student_answer": {name: number}}` | The grade result |
+| `POST /similar` | **Yes, admins only** | *(copy from `server.py`)* | Problems similar to the typed text. The server embeds the text, then calls `match_problems` with the admin's own sign-in |
 
 `session_id` groups usage statistics for one browser tab. It is **not** a student identifier. Keep it a random id.
 
 ### 3.3 `GET /me`
 
 ```json
-{"kind": "supabase", "id": "<uuid>", "email": "<email>", "role": "user"}
-{"kind": "supabase", "id": "<uuid>", "email": "<email>", "role": "admin"}
-{"kind": "minted",   "sub": "<subject>", "role": null}
+{"kind": "supabase", "id": "<uuid>", "email": "<email>", "role": "user",  "guest": false}
+{"kind": "supabase", "id": "<uuid>", "email": "<email>", "role": "admin", "guest": false}
+{"kind": "supabase", "id": "<uuid>", "email": null,      "role": null,    "guest": true}
+{"kind": "minted",   "sub": "<subject>",                 "role": null,    "guest": false}
 ```
 
 Call it after sign-in (and after a page reload with a saved session) to decide whether to show admin features.
@@ -95,11 +98,13 @@ Call it after sign-in (and after a page reload with a saved session) to decide w
 | `400` | Malformed body (e.g. `student_answer` not numbers) | `{"error": "<what is wrong>"}` | A bug in the request; show a generic message |
 | `401` | No token, expired, forged or signed out | `{"error": "unauthorized: ..."}` | Send the user to `/login` |
 | `404` | Unknown path | `{"error": "not found"}` | — |
+| `403` | A guest has used their problems (`GUEST_PROBLEM_LIMIT`, default 3) or the day's guest cap (`GUEST_DAILY_CAP`, default 10) | `{"error": "<message>", "guest_limit": "guest_limit" \| "daily_limit"}` | Show `error` and point to sign-up |
 | `429` | The shared AI-call limit (8 per minute, for everyone) is used up | `{"error", "retry_after_seconds"}` + `Retry-After` header | "Busy, try again in N seconds" |
 | `503` | **Sign-in can't be checked** (Supabase unreachable), **role lookup failed** (`/me`), or `/parse`/`/grade` engine error | `{"error": "<student-safe message>"}` | **Show `error` as-is** and offer a retry. Not a sign-out: the session may be fine |
 
-Order of checks on `/solve` and `/parse`: **rate limit → token → work**. So a request with a bad token can still get a
-429 before it gets a 401.
+Order of checks:
+- `/solve`, `/parse`, `/grade`: **rate limit → token → guest count → work**. A bad token can still get a 429 before a 401.
+- `/similar`: **token → admin → rate limit → embed call**. Admin comes first so a non-admin can never use up the shared limit or trigger an AI call.
 
 ---
 
@@ -108,7 +113,8 @@ Order of checks on `/solve` and `/parse`: **rate limit → token → work**. So 
 When the server has `SUPABASE_SECRET_KEY` set, each `/solve` is also stored in `problems_log` for the admin dashboard:
 - The text is cleaned first: emails, phone numbers, links and ID numbers are replaced. **Names are not removed.**
 - There is no user id and no session id, and the time is rounded to the hour.
-- Tagging (topic, subtopic, grade, difficulty) happens in the background.
+- Tagging (topic, subtopic, grade, difficulty) happens in the background. 
+- Each stored problem is also given an embedding (one extra AI call per solve) for "most asked by meaning" and "find similar". A failed embedding leaves the problem out of both until it is filled in later.
 
 The answer is never delayed by this. No response field changes. Until the data-governance question (Q6) is settled,
 the UI should tell students not to include personal details in problems.
@@ -206,7 +212,9 @@ from a browser.
 
 ## 6. Frontend checklist
 
-- [ ] Add `"/me": api` to the Vite proxy (`frontend/vite.config.ts`).
+- [x] Add `"/me": api` to the Vite proxy (`frontend/vite.config.ts`).
+- [ ] If the frontend calls `/similar`, add `"/similar": api` to the Vite proxy.
+- [x] Admin features (Problem logs, Dashboard) shown only when the admin check passes; the database refuses non-admins anyway.
 - [ ] Read the access token from `supabase.auth.getSession()` for each request, not once at sign-in.
 - [ ] On `401`: clear any saved state and redirect to `/login`.
 - [ ] On `503`: show the server's `error` text with a retry button. Don't sign the user out.
@@ -214,3 +222,29 @@ from a browser.
 - [ ] Optional: a short note near the problem box: "Don't include personal details."
 - [ ] Known server gap: opening `/login`, `/signup` or `/reset-password` directly on the deployed server returns 404
       (no fallback to `index.html`). This also breaks email links. Fix belongs in `server.py` / `engine/static_files.py`.
+
+## 6. Admin database functions (browser → Supabase)
+
+Called with `supabase.rpc(name, args)` and the user's own sign-in. Every function first checks
+`is_admin()` and runs with the caller's permissions, so a non-admin gets an error, never empty numbers.
+Signed-out visitors can't call them at all.
+
+| Function | Args | Returns |
+|---|---|---|
+| `dashboard_summary` | `p_from`, `p_to` | One row: `total`, `verified`, `needs_review`, `unverified`, `tagged`, `untagged`, `awaiting_review` |
+| `dashboard_breakdown` | `p_dimension` (`topic`, `subtopic`, `grade_level`, `difficulty`, `verification`), `p_from`, `p_to` | Rows: `value`, `total`, `verified`, `needs_review`, `unverified`. Empty values come back as `"untagged"` |
+| `dashboard_most_asked` | `p_from`, `p_to`, `p_limit` (1–100) | Rows: `matched_card`, `topic`, `subtopic`, `total`. Card names come from `GET /cards` |
+| `dashboard_most_asked_by_meaning` | `p_from`, `p_to`, `p_limit`, `p_min_similarity` (0.5–1, default 0.85), `p_max_rows` (default 1000) | Rows: `representative_id`, `example_text`, `topic`, `subtopic`, `group_size`. Only problems with an embedding, newest `p_max_rows` only |
+| `similar_problems` | `p_id`, `p_limit` (1–50), `p_min_similarity` (default 0.75) | Rows: `id`, `problem_text`, `topic`, `subtopic`, `verification`, `created_at`, `similarity` |
+| `match_problems` | `p_embedding` (768 numbers), `p_limit`, `p_min_similarity`, `p_exclude` | Same as `similar_problems`. Called by the server for `/similar` |
+
+Dates are `[p_from, p_to)`, default the last 30 days. `created_at` is rounded to the hour.
+
+| Error code | Meaning | What the UI should do |
+|---|---|---|
+| `42501` | Not an admin, or not signed in | Show "Admins only" |
+| `22023` | A bad argument (range, dimension, limit) | A bug in the page: show a generic error, log the message |
+
+`dashboard_most_asked_by_meaning` compares every pair of problems, so its time grows with the square
+of the count (about 1.8 s for 1,000). Keep `p_max_rows` at 1000. Supabase stops slow requests after a
+few seconds.
