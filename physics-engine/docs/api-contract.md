@@ -175,6 +175,35 @@ The server cleans the text before the AI sees it. **Dev:** add `"/similar": api`
 | `dashboard_breakdown` | `p_dimension`: `topic`, `subtopic`, `grade_level`, `difficulty` or `verification` | `[{value, total, verified, needs_review, unverified}]`, biggest first; empty tags appear as `"untagged"` |
 | `dashboard_most_asked` | `p_limit` (1–100) | `[{matched_card, topic, subtopic, total}]`: names via `GET /cards` |
 | `dashboard_most_asked_by_meaning` | `p_limit` (1–100), `p_min_similarity` (0.5–1, default 0.85), `p_max_rows` (default 1,000) | `[{representative_id, example_text, topic, subtopic, group_size}]`: near-duplicate problems grouped, solved or not. About 2 s for 1,000 problems |
+| `dashboard_trend` | `p_bucket`: `day` or `week` (weeks start Monday, UTC; range ≤ 400 days) | `[{period_start, total, verified, needs_review, unverified}]`, every period including empty ones (zeros) |
+| `dashboard_export` | — | `[{section, value, total, verified, needs_review, unverified}]`: summary rows, then topic, subtopic, grade_level and difficulty breakdowns. Ask for CSV (below) |
+
+**CSV download** (for the manager): the same call, asking for CSV:
+```js
+const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/dashboard_export`, {
+  method: "POST",
+  headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${accessToken}`,
+             "Content-Type": "application/json", Accept: "text/csv" },
+  body: JSON.stringify({ p_from, p_to }),
+});
+const blob = new Blob([await res.text()], { type: "text/csv" });   // then offer it as a download
+```
+Every cell comes from a fixed list (topics, grade and difficulty values), never from typed text, so the file can't
+carry spreadsheet formula injection.
+
+**Unverified-spike alerts.** Every hour the database compares the last 24 hours with the previous 14 days.
+If the Unverified share jumps by 20 points or more (with at least 10 problems in both periods), it adds a row to
+`admin_alerts`. One alert per spike.
+```js
+const { data: alerts } = await supabase.from("admin_alerts")
+  .select("id, created_at, message, recent_share, baseline_share")
+  .is("acknowledged_at", null).order("created_at", { ascending: false });     // show as a banner
+await supabase.from("admin_alerts")
+  .update({ acknowledged_at: new Date().toISOString(), acknowledged_by: userId }).eq("id", alert.id);  // dismiss
+const { data: status } = await supabase.rpc("dashboard_unverified_status");  // current numbers, for a small chart
+```
+Admins can read alerts and acknowledge them (only those two columns). Nobody can create, change or delete them
+from a browser.
 
 ### 5.6 Limits
 - The live site saves nothing until the server's secret key is set on Render.
