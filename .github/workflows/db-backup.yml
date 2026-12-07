@@ -8,8 +8,9 @@ name: db-backup
 # 30 days is deliberately shorter than the 90-day retention for saved problems.
 #
 # Secrets (Settings > Secrets and variables > Actions):
-#   SUPABASE_DB_URL    connection string of the read-only backup login (session pooler, sslmode=require)
-#   BACKUP_PASSPHRASE  passphrase that encrypts the dump; keep a private copy, without it a backup cannot be opened
+#   SUPABASE_DB_PASSWORD  password of the read-only backup login (the password only, nothing else)
+#   BACKUP_PASSPHRASE     passphrase that encrypts the dump; keep a private copy, without it a backup cannot be opened
+# The host, port and login name below are not secret.
 #
 # A failed run (dump, restore test or row-count mismatch) makes GitHub email whoever last edited
 # the schedule. Scheduled runs are best effort: GitHub may delay them.
@@ -36,31 +37,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      DB_CONN: "host=aws-1-ca-central-1.pooler.supabase.com port=5432 dbname=postgres user=backup_job.dczghlddkshtqrpuunld sslmode=require"
       PG_IMAGE: postgres:17
       VECTOR_IMAGE: pgvector/pgvector:pg17
     steps:
-      - name: Check the secrets and clean the address
+      - name: Check the secrets
         run: |
-          test -n "$SUPABASE_DB_URL" || { echo "SUPABASE_DB_URL is not set"; exit 1; }
+          test -n "$SUPABASE_DB_PASSWORD" || { echo "SUPABASE_DB_PASSWORD is not set"; exit 1; }
           test -n "$BACKUP_PASSPHRASE" || { echo "BACKUP_PASSPHRASE is not set"; exit 1; }
-          # remove stray spaces, line breaks and quotation marks that a copy and paste can add
-          URL=$(printf '%s' "$SUPABASE_DB_URL" | sed -e 's/[[:space:]]//g' -e "s/^['\"]//" -e "s/['\"]\$//")
-          echo "::add-mask::$URL"
-          case "$URL" in
-            postgresql://*|postgres://*) ;;
-            *) echo "SUPABASE_DB_URL must start with postgresql:// and it does not"; exit 1 ;;
-          esac
-          echo "DB_URL=$URL" >> "$GITHUB_ENV"
-          echo "Connecting to: ${URL##*@}"
+          # remove stray spaces and line breaks that a copy and paste can add
+          PW=$(printf '%s' "$SUPABASE_DB_PASSWORD" | tr -d '[:space:]')
+          echo "::add-mask::$PW"
+          echo "PGPASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "Password length: ${#PW}"
 
       - name: Check the connection
-        run: docker run --rm "$PG_IMAGE" psql "$DB_URL" -At -c "select current_user"
+        run: docker run --rm -e PGPASSWORD "$PG_IMAGE" psql "$DB_CONN" -At -c "select current_user"
 
       - name: Dump the database
         run: |
-          docker run --rm "$PG_IMAGE" pg_dump "$DB_URL" -Fc --no-owner --no-privileges > backup.dump
+          docker run --rm -e PGPASSWORD "$PG_IMAGE" pg_dump "$DB_CONN" -Fc --no-owner --no-privileges > backup.dump
           ls -l backup.dump
 
       - name: Restore into a clean database
@@ -86,9 +84,9 @@ jobs:
 
       - name: Compare row counts with the live database
         run: |
-          Q=$(docker run --rm "$PG_IMAGE" psql "$DB_URL" -At -c "select string_agg(format('select %L as t, count(*) as n from public.%I', table_name, table_name), ' union all ' order by table_name) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
+          Q=$(docker run --rm -e PGPASSWORD "$PG_IMAGE" psql "$DB_CONN" -At -c "select string_agg(format('select %L as t, count(*) as n from public.%I', table_name, table_name), ' union all ' order by table_name) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
           test -n "$Q" || { echo "No public tables found"; exit 1; }
-          docker run --rm "$PG_IMAGE" psql "$DB_URL" -At -c "$Q order by 1" > source-counts.txt
+          docker run --rm -e PGPASSWORD "$PG_IMAGE" psql "$DB_CONN" -At -c "$Q order by 1" > source-counts.txt
           docker exec restore psql -U postgres -d restore_test -At -c "$Q order by 1" > restored-counts.txt
           echo "Row counts in the live database:"
           cat source-counts.txt
