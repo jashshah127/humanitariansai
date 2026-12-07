@@ -1,6 +1,6 @@
 {
   "name": "physics_engine_mode",
-  "version": "1.1.0-phase2",
+  "version": "1.2.0-phase2",
   "description": "The contract Medhavy integrates against when the Physics Engine toggle is on. Analogous in placement to Google's AI Mode: a mode selector attached to the input, not a separate destination. The toggle's purpose is to make verification status visible to the student, so the single most important field in the response is `verification` -- not `answer`. An integration that renders the answer and drops the badge has removed the reason this mode exists.",
 
   "request": {
@@ -21,7 +21,7 @@
       "verification": {
         "type": "string",
         "enum": ["verified", "needs_review", "unverified"],
-        "description": "THE field to render. verified = a symbolic solver computed this and it is reproducible. needs_review = several physical principles fit and disagree; each candidate is computed correctly but choosing needs context. unverified = nothing in the formula library covers this, so no symbolic check happened."
+        "description": "THE field to render. verified = a symbolic solver computed this and it is reproducible. needs_review = several physical principles fit and disagree; each candidate is computed correctly but choosing needs context. Also used for a single answer the engine computed but won't vouch for: its own checks failed, the problem mentions quantities it could not place, or a value the formula used is not written in the problem (see `grounding`); `explanation` then says why. unverified = nothing in the formula library covers this, so no symbolic check happened."
       },
       "badge": {"type": "string", "description": "Human-readable label for the verification state, safe to show a student verbatim."},
       "needs_llm_completion": {
@@ -35,6 +35,7 @@
       "formula_used": {"type": ["string", "null"], "description": "Name of the physical principle applied. Worth surfacing -- it is most of why a student should believe the answer."},
       "assumptions": {"type": "array", "description": "Applicability conditions the matched formula assumes. Worth showing; several common wrong answers come from applying a formula outside its conditions."},
       "sources": {"type": "object", "description": "variable name -> the phrase in the student's own text it was read from. Enables 'we read 25 m/s from <this>' and makes a misparse traceable rather than mysterious."},
+      "grounding": {"type": ["object", "null"], "description": "Added in 1.2.0. variable name -> whether that known's value is written in the problem. Each entry is {origin, status} plus basis or code: origin = model | constant | named_object | symbolic; status = grounded | not_grounded | exempt (engine-supplied or symbolic values are not checked); basis (when grounded) = source (found in the quoted phrase) | text (found elsewhere in the problem) | engine_constant (a standard constant the model restated); code (when not_grounded) = no_matching_number | off_by_power_of_ten. A not_grounded value that the formula used makes the answer needs_review. Holds no problem text and no values. Null when parsing failed. For debugging and analytics; the student-facing reason is already in explanation."},
       "card_id": {"type": ["string", "null"], "description": "Id of the formula card that solved the problem. Set only on the verified route in solve render; null in tutor render, because it names the principle and would give a hint away. Used by the UI to choose a diagram."},
       "knowns": {"type": ["object", "null"], "description": "The card's own inputs as solved: variable name -> number, or symbol name when the problem was symbolic. Same rule as card_id."},
       "route": {"type": "string", "description": "Internal routing decision, for logs and debugging. Do not render to students."},
@@ -67,11 +68,12 @@
     "parse_response": {
       "type": "object",
       "properties": {
-        "gradable": {"type": "boolean", "description": "False when the engine has no single verified reference: no card matched, more than one principle fits, verification failed, or the problem is written in symbols."},
+        "gradable": {"type": "boolean", "description": "False when the engine has no single verified reference: no card matched, more than one principle fits, verification failed, a value the formula uses is not written in the problem, or the problem is written in symbols."},
         "reason": {"type": ["string", "null"], "description": "Plain-language reason when gradable is false. Safe to show a student."},
         "unknowns": {"type": "array", "description": "What the student must answer: [{name, label, unit}]. `name` is the key to use in student_answer; `label` and `unit` are for display. Empty when not gradable."},
         "given": {"type": "array", "description": "What the engine read from the problem: [{name, value, unit, added}]. `added` = a standard constant the student didn't state (e.g. g). Show it so a misread problem is caught before grading."},
-        "parsed": {"type": ["object", "null"], "description": "{knowns, unknowns, topic_hint}. Opaque to the UI: send it back to /grade unchanged. Null when not gradable."}
+        "parsed": {"type": ["object", "null"], "description": "{knowns, unknowns, topic_hint}. Opaque to the UI: send it back to /grade unchanged. Null when not gradable."},
+        "grounding": {"type": "object", "description": "Added in 1.2.0. Same shape as the solve response's `grounding`. Present whether or not the problem is gradable. Not part of `parsed`: /grade never reads grounding from the browser."}
       },
       "required": ["gradable", "unknowns", "given", "parsed"]
     },
@@ -80,7 +82,7 @@
       "properties": {
         "query": {"type": "string"},
         "session_id": {"type": "string"},
-        "parsed": {"type": ["object", "null"], "description": "From /parse. If missing, /grade parses `query` itself (one model call, and names may differ from an earlier parse)."},
+        "parsed": {"type": ["object", "null"], "description": "From /parse. If missing, /grade parses `query` itself (one model call, and names may differ from an earlier parse). Only knowns, unknowns and topic_hint are read; any other key (grounding, sources, provenance) is ignored. /grade re-checks the knowns against `query` itself, so `query` must be the same text sent to /parse."},
         "student_answer": {"type": "object", "description": "name -> number, for the names in /parse's `unknowns`. Numbers only: strings are rejected with 400."}
       },
       "required": ["student_answer"]
@@ -99,7 +101,8 @@
         "misconception": {"type": ["string", "null"], "description": "Machine name of the matched mistake (sign_flip, reciprocal, factor_2_high, ...). For analytics; the readable version is in feedback."},
         "missing": {"type": "array", "description": "Asked-for names the student left out."},
         "feedback": {"type": "string", "description": "Plain-language result. Never contains the correct value."},
-        "confidence": {"type": "string", "enum": ["high", "none"]}
+        "confidence": {"type": "string", "enum": ["high", "none"]},
+        "grounding": {"type": ["object", "null"], "description": "Added in 1.2.0. Same shape as the solve response's `grounding`, computed by the server from `query` (never taken from the browser). When a value the formula uses is not_grounded, assessment is not_assessable and feedback names the quantity."}
       },
       "required": ["verification", "badge", "assessment", "feedback"]
     },
