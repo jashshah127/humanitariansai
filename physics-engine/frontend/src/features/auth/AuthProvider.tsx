@@ -60,8 +60,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { needsConfirmation: r.data.session === null };
       },
       async signOut() {
-        await client.auth.signOut();
-        setSession(null); // even if the network call failed, this tab is signed out
+        // A global sign-out needs the server. If that call fails, supabase-js keeps the
+        // saved session, and the next page load would sign the user back in. A local
+        // sign-out needs no network and always removes the saved session.
+        const { error } = await client.auth.signOut();
+        if (error) await client.auth.signOut({ scope: "local" });
+        setSession(null);
       },
       async signInAsGuest() {
         await check(client.auth.signInAnonymously());
