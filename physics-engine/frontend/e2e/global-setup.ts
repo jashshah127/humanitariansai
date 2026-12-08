@@ -56,6 +56,7 @@ export default async function globalSetup() {
   await createUser(USERS.user.email, USERS.user.password);
   await createUser(USERS.auth.email, USERS.auth.password);
   await createUser(USERS.signout.email, USERS.signout.password);
+  await createUser(USERS.reset.email, USERS.reset.password);
   const adminId = await createUser(USERS.admin.email, USERS.admin.password);
   // The service key bypasses RLS, so this is the operator "bootstrap" step.
   await call("PATCH", `/rest/v1/profiles?id=eq.${adminId}`, { role: "admin" }, minimal);
