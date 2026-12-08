@@ -37,7 +37,7 @@ export function ProblemInput({ value, onChange, onSubmit }: Props) {
         <span>Ctrl + Enter to submit</span>
         <span className={over ? styles.overLimit : undefined}>
           {over
-            ? `${value.length - MAX_CHARS} characters over the limit`
+            ? `${value.length - MAX_CHARS} ${value.length - MAX_CHARS === 1 ? "character" : "characters"} over the limit`
             : `${value.length} / ${MAX_CHARS}`}
         </span>
       </div>

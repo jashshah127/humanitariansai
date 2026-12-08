@@ -1,0 +1,29 @@
+{
+  "answer": null,
+  "assumptions": ["Two masses, frictionless massless pulley, massless inextensible string."],
+  "badge": "Verified - solved symbolically",
+  "candidates": null,
+  "card_id": null,
+  "explanation": "Worked through as hints rather than a final answer. Each step is symbolically verified.",
+  "formula_latex": [],
+  "formula_used": "Atwood machine",
+  "general_answer_latex": null,
+  "hints": [
+    "Start by listing what you're given and what you're solving for. Given: $m_{1} = 4$, $m_{2} = 6$. Find: $a$, $T$.",
+    "This is a dynamics problem. The principle that applies here: Atwood machine.",
+    "Check the conditions before using it -- Two masses, frictionless massless pulley, massless inextensible string.",
+    "The relationship you need: $T - g m_{1} = a m_{1}$; $- T + g m_{2} = a m_{2}$",
+    "Common mistake to avoid here: Inconsistent sign convention across the two masses' equations.",
+    "Rearranged for what you're solving for: $T = \\frac{2 g m_{1} m_{2}}{m_{1} + m_{2}}$; $a = \\frac{g \\left(- m_{1} + m_{2}\\right)}{m_{1} + m_{2}}$",
+    "Worked result: $a = 1.96$, $T = 47.04$"
+  ],
+  "knowns": null,
+  "latency_ms": 43.046399994636886,
+  "needs_llm_completion": false,
+  "route": "deterministic_script",
+  "sources": {
+    "m1": "4 kg",
+    "m2": "6 kg"
+  },
+  "verification": "verified"
+}

@@ -1,0 +1,32 @@
+{
+  "answer": {
+    "s": 180.0,
+    "v": 30.0
+  },
+  "assumptions": ["Motion in a straight line with constant acceleration; starts at t=0."],
+  "badge": "Verified - solved symbolically",
+  "candidates": null,
+  "card_id": "MECH-KIN-1D",
+  "explanation": "Solved using Constant-acceleration kinematics (1D). Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; an independent second derivation agrees.",
+  "formula_latex": ["v = a t + v_{0}", "s = \\frac{a t^{2}}{2} + t v_{0}"],
+  "formula_used": "Constant-acceleration kinematics (1D)",
+  "general_answer_latex": {
+    "s": "s = \\frac{t \\left(a t + 2 v_{0}\\right)}{2}",
+    "v": "v = a t + v_{0}"
+  },
+  "hints": null,
+  "knowns": {
+    "a": 2.5,
+    "t": 12.0,
+    "v0": 0.0
+  },
+  "latency_ms": 185.44969998765737,
+  "needs_llm_completion": false,
+  "route": "deterministic_script",
+  "sources": {
+    "a": "2.5 m/s^2",
+    "t": "for 12 s",
+    "v0": "from rest"
+  },
+  "verification": "verified"
+}

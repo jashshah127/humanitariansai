@@ -1,0 +1,28 @@
+{
+  "assessment": "correct",
+  "badge": "Verified - graded against a symbolically checked answer",
+  "confidence": "high",
+  "divergence": null,
+  "feedback": "Correct. Solved using Atwood machine; every value matches a symbolically verified reference.",
+  "misconception": null,
+  "missing": [],
+  "per_quantity": {
+    "T": {
+      "correct": true,
+      "reference": 47.040000000000006,
+      "submitted": 47.040000000000006
+    },
+    "a": {
+      "correct": true,
+      "reference": 1.9600000000000002,
+      "submitted": 1.9600000000000002
+    }
+  },
+  "reference_answer": {
+    "T": 47.040000000000006,
+    "a": 1.9600000000000002
+  },
+  "reference_formula": "Atwood machine",
+  "relationship_latex": null,
+  "verification": "verified"
+}
