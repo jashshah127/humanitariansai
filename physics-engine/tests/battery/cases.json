@@ -1,0 +1,1619 @@
+{
+  "schema_version": 1,
+  "test_version": "2026-12-08.1",
+  "app": "https://physics-engine-hr0x.onrender.com/app",
+  "how_to_use": [
+    "Each case says what to do (steps), what to look at (observable) and what counts as pass or fail. Record results in a separate results file (results/TEMPLATE.json).",
+    "Expected answers were worked out independently before running the app (see each case's 'reference'). Never change an expected value to match what the app shows. If you think an expected value is wrong, fix the reference calculation first and bump test_version.",
+    "A case passes only when the observed result matches pass_if. Clicking through the steps or getting 'an answer' is not a pass.",
+    "Cases with 'needs_decision' can't be run until the decision is written into pass_if.",
+    "method 'live' = run on the live app by a person or agent. method 'mocked' = needs a Playwright route mock; it can't be forced on the live app.",
+    "account 'user' = the normal test account, never a guest (guests get only 3 problems). 'admin' needs the admin test account. 'guest' cases use up shared guest quota.",
+    "Numbers: a value passes when |shown - expected| <= relative_tolerance * |expected|. Each physics case says why its tolerance was chosen."
+  ],
+  "cases": [
+    {
+      "id": "P001",
+      "type": "physics",
+      "title": "Uniform acceleration from rest",
+      "source": "golden_set_16 MECH-001",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A car starts from rest and accelerates uniformly at 2.5 m/s^2 for 12 s. Find (a) the car's final speed and (b) the distance it travels during this time.",
+      "inputs": {
+        "v0": "0 m/s",
+        "a": "2.5 m/s^2",
+        "t": "12 s"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "final speed",
+            "symbol": "v",
+            "value": 30.0,
+            "unit": "m/s",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "distance",
+            "symbol": "s",
+            "value": 180.0,
+            "unit": "m",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "v = v0 + a*t = 2.5*12 = 30 m/s; s = v0*t + a*t^2/2 = 0.5*2.5*144 = 180 m",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P002",
+      "type": "physics",
+      "title": "Projectile from ground level",
+      "source": "golden_set_16 MECH-002",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A projectile is launched from ground level at 25 m/s at an angle of 40 degrees above the horizontal. Ignoring air resistance (g=9.8 m/s^2), find the time of flight, the maximum height, and the horizontal range.",
+      "inputs": {
+        "v0": "25 m/s",
+        "angle": "40 deg",
+        "g": "9.8 m/s^2"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "time of flight",
+            "symbol": "t_flight",
+            "value": 3.27953,
+            "unit": "s",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "maximum height",
+            "symbol": "h_max",
+            "value": 13.1753,
+            "unit": "m",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "horizontal range",
+            "symbol": "range",
+            "value": 62.8066,
+            "unit": "m",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "t = 2*v0*sin(40)/g = 3.2795 s; h = (v0*sin(40))^2/(2g) = 13.175 m; R = v0^2*sin(80)/g = 62.807 m",
+      "tolerance_reason": "g = 9.8 is stated, so no constant choice is involved. 0.1% covers display rounding."
+    },
+    {
+      "id": "P003",
+      "type": "physics",
+      "title": "Atwood machine",
+      "source": "golden_set_16 MECH-003",
+      "account": "user",
+      "mode": "Answer",
+      "question": "Two blocks of mass 4 kg and 6 kg are connected by a string over a frictionless pulley (Atwood machine). Find the acceleration and the tension.",
+      "inputs": {
+        "m1": "4 kg",
+        "m2": "6 kg"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "acceleration",
+            "symbol": "a",
+            "value": 1.96,
+            "unit": "m/s^2",
+            "relative_tolerance": 0.005
+          },
+          {
+            "observable": "tension",
+            "symbol": "T",
+            "value": 47.04,
+            "unit": "N",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "a = (m2-m1)g/(m1+m2) = 0.2g = 1.96 m/s^2; T = 2*m1*m2*g/(m1+m2) = 4.8g = 47.04 N (g = 9.8)",
+      "tolerance_reason": "g is not stated in the problem. 9.8 vs 9.81 vs 9.80665 changes the answer by up to 0.1%; 0.5% covers any of them and still catches a wrong formula."
+    },
+    {
+      "id": "P004",
+      "type": "physics",
+      "title": "Incline with kinetic friction",
+      "source": "golden_set_16 MECH-004",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A block slides down a 30 degree incline with kinetic friction coefficient 0.2. Starting from rest, find the acceleration and the speed after sliding 4 m.",
+      "inputs": {
+        "angle": "30 deg",
+        "mu_k": "0.2",
+        "d": "4 m"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "acceleration",
+            "symbol": "a",
+            "value": 3.20259,
+            "unit": "m/s^2",
+            "relative_tolerance": 0.005
+          },
+          {
+            "observable": "speed after 4 m",
+            "symbol": "v",
+            "value": 5.06169,
+            "unit": "m/s",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "a = g(sin30 - 0.2*cos30) = 3.2026 m/s^2; v = sqrt(2*a*4) = 5.0617 m/s (g = 9.8)",
+      "tolerance_reason": "g is not stated in the problem. 9.8 vs 9.81 vs 9.80665 changes the answer by up to 0.1%; 0.5% covers any of them and still catches a wrong formula."
+    },
+    {
+      "id": "P005",
+      "type": "physics",
+      "title": "Spring launch",
+      "source": "golden_set_16 MECH-005",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A 2 kg block compresses a spring (k=500 N/m) by 0.15 m on a frictionless surface. Find the block's speed when released.",
+      "inputs": {
+        "m": "2 kg",
+        "k": "500 N/m",
+        "x": "0.15 m"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "speed when released",
+            "symbol": "v",
+            "value": 2.37171,
+            "unit": "m/s",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "kx^2/2 = mv^2/2, so v = x*sqrt(k/m) = 0.15*sqrt(250) = 2.3717 m/s",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P006",
+      "type": "physics",
+      "title": "Perfectly inelastic collision",
+      "source": "golden_set_16 MECH-006",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A 3 kg cart at 4 m/s collides and sticks to a stationary 5 kg cart. Find the final velocity and the kinetic energy lost.",
+      "inputs": {
+        "m1": "3 kg",
+        "v1": "4 m/s",
+        "m2": "5 kg"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "final velocity",
+            "symbol": "vf",
+            "value": 1.5,
+            "unit": "m/s",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "kinetic energy lost",
+            "symbol": "dKE",
+            "value": 15.0,
+            "unit": "J",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "vf = m1*v1/(m1+m2) = 12/8 = 1.5 m/s; KE lost = 24 - 0.5*8*1.5^2 = 24 - 9 = 15 J",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more.",
+      "notes": "The app may also show initial and final kinetic energy (24 J, 9 J). Those are fine but not required."
+    },
+    {
+      "id": "P007",
+      "type": "physics",
+      "title": "Solid disk under constant torque",
+      "source": "golden_set_16 MECH-007",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A solid disk (M=2 kg, R=0.25 m) at rest has a constant torque of 0.6 N*m applied. Find the angular acceleration and angular speed after 5 s.",
+      "inputs": {
+        "M": "2 kg",
+        "R": "0.25 m",
+        "torque": "0.6 N*m",
+        "t": "5 s"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "angular acceleration",
+            "symbol": "alpha",
+            "value": 9.6,
+            "unit": "rad/s^2",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "angular speed after 5 s",
+            "symbol": "omega",
+            "value": 48.0,
+            "unit": "rad/s",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "I = MR^2/2 = 0.0625 kg*m^2; alpha = torque/I = 9.6 rad/s^2; omega = alpha*t = 48 rad/s",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P008",
+      "type": "physics",
+      "title": "Satellite orbit at 500 km",
+      "source": "golden_set_16 MECH-008",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A satellite orbits Earth at 500 km altitude. Using Earth's mass and radius, find the orbital speed and period.",
+      "inputs": {
+        "altitude": "500 km",
+        "M_E": "not given (constant)",
+        "R_E": "not given (constant)"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "orbital speed",
+            "symbol": "v",
+            "value": 7616.45,
+            "unit": "m/s",
+            "relative_tolerance": 0.005
+          },
+          {
+            "observable": "period",
+            "symbol": "T",
+            "value": 5668.22,
+            "unit": "s",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "r = 6.371e6 + 5e5 = 6.871e6 m; v = sqrt(GM/r) = 7616 m/s; T = 2*pi*r/v = 5668 s (G = 6.6743e-11, M = 5.972e24 kg)",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices. Earth's mass and radius also vary by source (5.97e24 vs 5.972e24 kg)."
+    },
+    {
+      "id": "P009",
+      "type": "physics",
+      "title": "Coulomb force between two charges",
+      "source": "golden_set_16 EM-001",
+      "account": "user",
+      "mode": "Answer",
+      "question": "Two point charges, +3 uC and -5 uC, are separated by 0.2 m. Find the force between them.",
+      "inputs": {
+        "q1": "+3 uC",
+        "q2": "-5 uC",
+        "r": "0.2 m"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "force magnitude",
+            "symbol": "F",
+            "value": 3.37033,
+            "unit": "N",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "F = k*|q1*q2|/r^2 = 8.988e9 * 15e-12 / 0.04 = 3.370 N (attractive)",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices.",
+      "notes": "A negative value meaning 'attractive' is acceptable only if the app says so in words."
+    },
+    {
+      "id": "P010",
+      "type": "physics",
+      "title": "Field of a point charge",
+      "source": "golden_set_16 EM-002",
+      "account": "user",
+      "mode": "Answer",
+      "question": "Find the electric field at 0.5 m from a point charge of +8 uC.",
+      "inputs": {
+        "q": "+8 uC",
+        "r": "0.5 m"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "electric field",
+            "symbol": "E",
+            "value": 287602.0,
+            "unit": "N/C",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "E = k*q/r^2 = 8.988e9 * 8e-6 / 0.25 = 2.876e5 N/C",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices."
+    },
+    {
+      "id": "P011",
+      "type": "physics",
+      "title": "Uniformly charged insulating sphere",
+      "source": "golden_set_16 EM-003",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A uniformly charged insulating sphere (R=0.1 m, Q=4 uC) — find E at r=0.05 m and r=0.3 m.",
+      "inputs": {
+        "R": "0.1 m",
+        "Q": "4 uC",
+        "r_in": "0.05 m",
+        "r_out": "0.3 m"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "field inside, r = 0.05 m",
+            "symbol": "E_in",
+            "value": 1797510.0,
+            "unit": "N/C",
+            "relative_tolerance": 0.005
+          },
+          {
+            "observable": "field outside, r = 0.3 m",
+            "symbol": "E_out",
+            "value": 399447.0,
+            "unit": "N/C",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Inside: E = kQr/R^3 = 1.798e6 N/C; outside: E = kQ/r^2 = 3.994e5 N/C",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices."
+    },
+    {
+      "id": "P012",
+      "type": "physics",
+      "title": "Series-parallel resistors",
+      "source": "golden_set_16 EM-004",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A 4 ohm and 6 ohm resistor in series, that combination in parallel with 12 ohm, across a 12 V source. Find R_eq and branch currents.",
+      "inputs": {
+        "R1": "4 ohm",
+        "R2": "6 ohm",
+        "R3": "12 ohm",
+        "V": "12 V"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "equivalent resistance",
+            "symbol": "R_eq",
+            "value": 5.45455,
+            "unit": "ohm",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "current in the 4+6 ohm branch",
+            "symbol": "I_branch1",
+            "value": 1.2,
+            "unit": "A",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "current in the 12 ohm branch",
+            "symbol": "I_branch2",
+            "value": 1.0,
+            "unit": "A",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Series 10 ohm; R_eq = 10*12/22 = 5.4545 ohm; I1 = 12/10 = 1.2 A; I2 = 12/12 = 1.0 A; total 2.2 A",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P013",
+      "type": "physics",
+      "title": "RC charging",
+      "source": "golden_set_16 EM-005",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A 2 kOhm resistor and 100 uF capacitor in series with a 9 V battery, charging from zero. Find tau and V_C at t=tau.",
+      "inputs": {
+        "R": "2 kOhm",
+        "C": "100 uF",
+        "V0": "9 V"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "time constant",
+            "symbol": "tau",
+            "value": 0.2,
+            "unit": "s",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "capacitor voltage at t = tau",
+            "symbol": "Vc",
+            "value": 5.68909,
+            "unit": "V",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "tau = RC = 2000 * 1e-4 = 0.2 s; Vc = 9(1 - 1/e) = 5.6891 V",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P014",
+      "type": "physics",
+      "title": "Proton in a magnetic field",
+      "source": "golden_set_16 EM-006",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A proton at 2e6 m/s enters a 0.5 T field perpendicular to its velocity. Find the radius and period of its circular path.",
+      "inputs": {
+        "v": "2e6 m/s",
+        "B": "0.5 T"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "radius",
+            "symbol": "r",
+            "value": 0.0417587,
+            "unit": "m",
+            "relative_tolerance": 0.005
+          },
+          {
+            "observable": "period",
+            "symbol": "T",
+            "value": 1.31189e-07,
+            "unit": "s",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "r = mv/(qB) = 0.041759 m; T = 2*pi*m/(qB) = 1.3119e-7 s (m_p = 1.6726e-27 kg, e = 1.6022e-19 C)",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices."
+    },
+    {
+      "id": "P015",
+      "type": "physics",
+      "title": "Force on a current-carrying wire",
+      "source": "golden_set_16 EM-007",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A wire (I=5 A, L=0.3 m) is perpendicular to a 0.8 T field. Find the force.",
+      "inputs": {
+        "I": "5 A",
+        "L": "0.3 m",
+        "B": "0.8 T"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "force",
+            "symbol": "F",
+            "value": 1.2,
+            "unit": "N",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "F = I*L*B = 5 * 0.3 * 0.8 = 1.2 N",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P016",
+      "type": "physics",
+      "title": "Induced EMF in a loop",
+      "source": "golden_set_16 EM-008",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A circular loop (r=0.05 m) sits in a field changing at 0.2 T/s. Find the induced EMF.",
+      "inputs": {
+        "r": "0.05 m",
+        "dB/dt": "0.2 T/s"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "induced EMF",
+            "symbol": "EMF",
+            "value": 0.0015708,
+            "unit": "V",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "A = pi*r^2 = 7.854e-3 m^2; EMF = A*dB/dt = 1.5708e-3 V",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more.",
+      "notes": "Sign of the EMF (Lenz's law) is not checked; the magnitude is."
+    },
+    {
+      "id": "P017",
+      "type": "physics",
+      "title": "Brick sliding up an incline with friction",
+      "source": "UGPhysics ClassicalMechanics-1571",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A brick is moving upwards on an inclined plane with an angle of 30 degrees to the horizontal at an initial velocity of 1.5 m/s, and the coefficient of friction is mu = sqrt(3)/12. Determine the time t1 at which the brick reaches its highest point.",
+      "inputs": {
+        "angle": "30 deg",
+        "v0": "1.5 m/s",
+        "mu": "sqrt(3)/12"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "time to the highest point",
+            "symbol": "t1",
+            "value": 0.244898,
+            "unit": "s",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Deceleration = g(sin30 + mu*cos30) = g(1/2 + 1/8) = 5g/8; t1 = v0/(5g/8) = 1.5/6.125 = 0.2449 s. Dataset answer: 0.245.",
+      "tolerance_reason": "g is not stated in the problem. 9.8 vs 9.81 vs 9.80665 changes the answer by up to 0.1%; 0.5% covers any of them and still catches a wrong formula.",
+      "notes": "Question text is the dataset problem with the LaTeX written out in plain text."
+    },
+    {
+      "id": "P018",
+      "type": "physics",
+      "title": "Wave speed on a violin string",
+      "source": "UGPhysics ClassicalMechanics-2016",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A violin string that has a length of 0.5 m has a fundamental frequency of 200 Hz. What is the speed of transverse pulses on this string?",
+      "inputs": {
+        "L": "0.5 m",
+        "f1": "200 Hz"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "wave speed",
+            "symbol": "v",
+            "value": 200.0,
+            "unit": "m/s",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Fundamental: wavelength = 2L = 1 m; v = wavelength * f = 1 * 200 = 200 m/s. Dataset answer: 200.",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more."
+    },
+    {
+      "id": "P019",
+      "type": "physics",
+      "title": "Charge near a grounded conducting plane",
+      "source": "UGPhysics ClassicalElectromagnetism-11",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A point charge of magnitude q = 2 uC is placed at a distance a = 10 cm from an infinite grounded conducting plane. Find the force exerted on charge q.",
+      "inputs": {
+        "q": "2 uC",
+        "a": "10 cm"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "force on the charge",
+            "symbol": "F",
+            "value": 0.898755,
+            "unit": "N",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Image charge -q at distance 2a: F = kq^2/(2a)^2 = 8.988e9 * 4e-12 / 0.04 = 0.8988 N. Dataset answer: 0.9 (it uses k = 9e9).",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices.",
+      "notes": "0.9 N is also inside tolerance. The image-charge method is beyond basic formulas, so a fail here is a coverage gap, not necessarily a bug."
+    },
+    {
+      "id": "P020",
+      "type": "physics",
+      "title": "Charge on a soap bubble",
+      "source": "UGPhysics ClassicalElectromagnetism-21",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A soap bubble with a radius of 1 cm is known to have a potential of 100 V. Find the charge Q on the soap bubble.",
+      "inputs": {
+        "r": "1 cm",
+        "V": "100 V"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "charge",
+            "symbol": "Q",
+            "value": 1.11265e-10,
+            "unit": "C",
+            "relative_tolerance": 0.005
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Q = 4*pi*eps0*r*V = 1.1127e-10 * 0.01 * 100 = 1.11e-10 C.",
+      "tolerance_reason": "Uses physical constants whose textbook values differ in the 4th significant figure (for example k = 8.99e9 vs 9e9, G = 6.67e-11 vs 6.674e-11); 0.5% covers those choices.",
+      "notes": "THE DATASET ANSWER (1.11e-11 C) IS WRONG BY A FACTOR OF 10: 4*pi*eps0 = 1.11e-10 and r*V = 1, so Q = 1.11e-10 C. Use the value here, not the dataset's. Kept on purpose to show why expected answers are checked independently."
+    },
+    {
+      "id": "P021",
+      "type": "physics",
+      "title": "Capacitors in parallel",
+      "source": "UGPhysics ClassicalElectromagnetism-24",
+      "account": "user",
+      "mode": "Answer",
+      "question": "Four capacitors of 1 uF each are connected in parallel and charged to 200 V. Calculate the total capacitance and the energy stored in the capacitors.",
+      "inputs": {
+        "C_each": "1 uF",
+        "n": "4",
+        "V": "200 V"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "total capacitance",
+            "symbol": "C",
+            "value": 4e-06,
+            "unit": "F",
+            "relative_tolerance": 0.001
+          },
+          {
+            "observable": "stored energy",
+            "symbol": "U",
+            "value": 0.08,
+            "unit": "J",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Parallel: C = 4 * 1 uF = 4 uF; U = CV^2/2 = 0.5 * 4e-6 * 200^2 = 0.08 J. Dataset answer: 4 uF, 0.08 J.",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more.",
+      "notes": "4 uF shown as 4e-6 F is a pass."
+    },
+    {
+      "id": "P022",
+      "type": "physics",
+      "title": "Beats from a moving tuning fork and its echo",
+      "source": "UGPhysics ClassicalMechanics-2210",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A university student holding a tuning fork with a vibration frequency of 440 Hz is walking away from a wall at a speed of 1.2 m/s. What beat frequency does the student hear? The speed of sound is 330 m/s.",
+      "inputs": {
+        "f": "440 Hz",
+        "v_walk": "1.2 m/s",
+        "c": "330 m/s"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "beat frequency",
+            "symbol": "f_beat",
+            "value": 3.18841,
+            "unit": "Hz",
+            "relative_tolerance": 0.01
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "Frequency reaching the wall (source moving away): 440*330/331.2 = 438.41 Hz. Echo heard by the student moving away: 438.41*328.8/330 = 436.81 Hz. Beat = 440 - 436.81 = 3.19 Hz.",
+      "tolerance_reason": "The answer is a small difference of two large numbers, so rounding in the steps is magnified; 1% allows for that.",
+      "notes": "The dataset answer is 3 Hz, which is the exact answer rounded to 1 significant figure. Use 3.19 Hz. A shortcut formula, f_beat = 2*v*f/c = 3.2 Hz, is also inside tolerance."
+    },
+    {
+      "id": "P023",
+      "type": "physics",
+      "title": "Resistor in a box with an inductor and capacitor, on DC",
+      "source": "UGPhysics ClassicalElectromagnetism-246",
+      "account": "user",
+      "mode": "Answer",
+      "question": "A \"black box\" with two terminals contains a lossless inductor L, a lossless capacitor C, and a resistor R. The box is connected to a 1.5 V battery and the current flowing through it is 1.5 mA. What is the value of the resistor R?",
+      "inputs": {
+        "V": "1.5 V",
+        "I": "1.5 mA"
+      },
+      "steps": [
+        "Sign in with the test account and open /app",
+        "Select the 'Answer' mode",
+        "Paste the question text exactly as written above",
+        "Press 'Solve' and wait for the result",
+        "Read the badge and every value in the answer list"
+      ],
+      "expected": {
+        "badge": "Verified",
+        "values": [
+          {
+            "observable": "resistance",
+            "symbol": "R",
+            "value": 1000.0,
+            "unit": "ohm",
+            "relative_tolerance": 0.001
+          }
+        ]
+      },
+      "pass_if": "The badge says Verified AND every expected quantity is shown with a value inside its tolerance. Units must match or be a correct conversion.",
+      "fail_if": "Any value is outside tolerance, a quantity is missing, or the badge is not Verified. A correct number with an Unverified badge is a fail.",
+      "reference": "On steady DC the inductor and capacitor carry no voltage drop / no current change, so R = V/I = 1.5 / 1.5e-3 = 1000 ohm. Dataset answer: 1 kOhm.",
+      "tolerance_reason": "All inputs are given and no physical constants are needed. The app shows 5 significant figures, so rounding is under 0.005%; 0.1% allows that plus float noise, while a wrong formula is off by far more.",
+      "notes": "Checks the app ignores L and C instead of asking for their values."
+    },
+    {
+      "id": "U001",
+      "type": "ui",
+      "title": "Changing the mode changes the submit button",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Open /app",
+        "Select 'Answer', then 'Hints', then 'Grade'"
+      ],
+      "expected": {
+        "observable": "the submit button's label",
+        "pass_if": "The button reads 'Solve' for Answer, 'Get hints' for Hints, and 'Enter my answers' for Grade, and the selected mode is visibly marked.",
+        "fail_if": "The label does not change, or more than one mode looks selected."
+      }
+    },
+    {
+      "id": "U002",
+      "type": "ui",
+      "title": "Hints are revealed one at a time",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Select 'Hints'",
+        "Paste the P003 question (Atwood machine)",
+        "Press 'Get hints'",
+        "Press 'Show next hint' until it changes to 'Show the answer', then press that"
+      ],
+      "expected": {
+        "observable": "the hint list and the 'N of M shown' counter",
+        "pass_if": "Each press adds exactly one hint and the counter goes up by one. The last button is 'Show the answer'. No final numbers appear before it is pressed.",
+        "fail_if": "More than one hint appears per press, the counter is wrong, or the answer is visible before 'Show the answer'."
+      }
+    },
+    {
+      "id": "U003",
+      "type": "ui",
+      "title": "Edit a problem and solve again",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve the P001 question",
+        "In the problem box change '12 s' to '10 s'",
+        "Press 'Solve' again"
+      ],
+      "expected": {
+        "observable": "the answer list after the second solve",
+        "pass_if": "The new result shows final speed 25 m/s and distance 125 m (independent: 2.5*10 = 25; 0.5*2.5*100 = 125), with a Verified badge. The old values (30, 180) are gone.",
+        "fail_if": "The old answer stays, the values are wrong, or the text box was cleared by the first solve."
+      }
+    },
+    {
+      "id": "U004",
+      "type": "ui",
+      "title": "An example chip fills the problem box",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Open /app with an empty problem box",
+        "Press the 'Car speeding up' example"
+      ],
+      "expected": {
+        "observable": "the problem box",
+        "pass_if": "The problem box now contains a full example problem and the character counter matches its length.",
+        "fail_if": "The box stays empty, or the text is cut off."
+      }
+    },
+    {
+      "id": "U005",
+      "type": "ui",
+      "title": "Projectile animation: play and replay",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve the P002 question",
+        "In the trajectory plot press 'Play'",
+        "Wait for it to finish, then press 'Play' again"
+      ],
+      "expected": {
+        "observable": "the Play button and the ball on the plot",
+        "pass_if": "While playing, the button reads 'Playing…' and is disabled, and the ball moves along the path. When it ends the button reads 'Play' again. Pressing it again restarts the ball from the launch point.",
+        "fail_if": "The ball doesn't move, the button stays stuck on 'Playing…', or a replay starts mid-path."
+      },
+      "notes": "If the computer has 'reduce motion' turned on, the Play button is hidden on purpose; record BLOCKED, not FAIL."
+    },
+    {
+      "id": "U006",
+      "type": "ui",
+      "title": "Projectile time slider (pause and scrub)",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve the P002 question",
+        "Press 'Play'",
+        "While it plays, drag the 'Time' slider to the middle"
+      ],
+      "expected": {
+        "observable": "the ball and the Play button",
+        "pass_if": "Dragging stops the animation (the button returns to 'Play'), and the ball sits near the top of the path when the slider is in the middle.",
+        "fail_if": "The animation keeps running while dragging, or the ball doesn't follow the slider."
+      },
+      "notes": "The app has no separate Pause or Reset button: the slider is the pause, and Play is the reset."
+    },
+    {
+      "id": "U007",
+      "type": "ui",
+      "title": "Character counter",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Open /app",
+        "Type 'abc' into the problem box"
+      ],
+      "expected": {
+        "observable": "the counter under the problem box",
+        "pass_if": "The counter reads '3 / 1500' and updates on every keystroke.",
+        "fail_if": "The counter is missing or wrong."
+      }
+    },
+    {
+      "id": "U008",
+      "type": "ui",
+      "title": "Grade mode: a correct answer is marked correct",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Select 'Grade'",
+        "Paste the P003 question",
+        "Press 'Enter my answers'",
+        "Enter 1.96 in the acceleration box and 47.04 in the tension box",
+        "Press 'Check my answers'"
+      ],
+      "expected": {
+        "observable": "the answer boxes and the verdict",
+        "pass_if": "One box appears per asked-for quantity, each labelled in words with its unit. After checking, the verdict reads 'Correct'.",
+        "fail_if": "Boxes are missing or labelled only with symbols, or a correct answer is marked wrong."
+      }
+    },
+    {
+      "id": "U009",
+      "type": "ui",
+      "title": "Grade mode: wrong twice, then the answer is offered",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Do U008's first three steps",
+        "Enter 3 and 47.04, press 'Check my answers'",
+        "Change 3 to 2.5, press 'Check my answers' again"
+      ],
+      "expected": {
+        "observable": "the verdict and the reveal option",
+        "pass_if": "Both checks show 'Not correct yet'. After the first wrong check the page says the correct values appear after one more try. After the second, the correct values are shown or a 'Show the correct answer' button reveals them.",
+        "fail_if": "The correct values appear after the first wrong try, or never appear."
+      }
+    },
+    {
+      "id": "U010",
+      "type": "ui",
+      "title": "History: search and topic filters (admin)",
+      "account": "admin",
+      "method": "live",
+      "steps": [
+        "Sign in with the admin test account",
+        "Open /app/history",
+        "Type a word from one problem into 'Search'",
+        "Clear it, then pick a topic in 'Topic'"
+      ],
+      "expected": {
+        "observable": "the list of rows",
+        "pass_if": "Search shows only rows containing that word. The topic filter shows only rows with that topic. Clearing a filter restores the full list.",
+        "fail_if": "Rows that don't match stay visible, or matching rows disappear."
+      },
+      "notes": "Needs an admin account on the live app: ask Shailly to set the role."
+    },
+    {
+      "id": "U011",
+      "type": "ui",
+      "title": "History is admin-only",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Sign in with the normal test account",
+        "Open /app/history"
+      ],
+      "expected": {
+        "observable": "the page heading",
+        "pass_if": "The page shows 'Admins only' and no problem rows.",
+        "fail_if": "Any problem row is visible to a non-admin."
+      }
+    },
+    {
+      "id": "U012",
+      "type": "ui",
+      "title": "Sign out ends the session",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Sign in",
+        "Press 'Sign out'",
+        "Type /app into the address bar"
+      ],
+      "expected": {
+        "observable": "the URL and page",
+        "pass_if": "After signing out you land on the sign-in page, and going to /app sends you back to it.",
+        "fail_if": "/app opens without signing in again."
+      }
+    },
+    {
+      "id": "U013",
+      "type": "ui",
+      "title": "Refreshing a deep link keeps the page",
+      "account": "admin",
+      "method": "live",
+      "steps": [
+        "Open /app/history",
+        "Press the browser's refresh button"
+      ],
+      "expected": {
+        "observable": "the page after refresh",
+        "pass_if": "The history page loads again. No 'Not Found' page.",
+        "fail_if": "A 404 or blank page after refresh."
+      }
+    },
+    {
+      "id": "U014",
+      "type": "ui",
+      "title": "Solve using only the keyboard",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Open /app",
+        "Using only Tab, arrow keys, typing and Enter: type the P001 question, choose 'Answer', press 'Solve'"
+      ],
+      "expected": {
+        "observable": "focus outline and the result",
+        "pass_if": "Every control can be reached with Tab and shows a visible focus outline, and the solve completes.",
+        "fail_if": "A control can't be reached, focus is invisible, or focus gets stuck."
+      }
+    },
+    {
+      "id": "V001",
+      "type": "invalid_input",
+      "title": "Empty problem can't be sent",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Open /app with an empty problem box"
+      ],
+      "expected": {
+        "observable": "the Solve button",
+        "pass_if": "'Solve' is disabled.",
+        "fail_if": "'Solve' can be pressed and sends a request."
+      }
+    },
+    {
+      "id": "V002",
+      "type": "invalid_input",
+      "title": "Problem over the length limit",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Paste 1501 characters into the problem box"
+      ],
+      "expected": {
+        "observable": "the counter and the Solve button",
+        "pass_if": "The counter reads '1 character over the limit' and 'Solve' is disabled.",
+        "fail_if": "'Solve' is enabled, or the counter wording is wrong."
+      },
+      "notes": "Expected to FAIL today on wording: the code shows '1 characters over the limit'. Small fix in ProblemInput.tsx."
+    },
+    {
+      "id": "V003",
+      "type": "invalid_input",
+      "title": "Missing units",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A car starts from rest and accelerates at 2.5 for 12. Find its final speed.'"
+      ],
+      "expected": {
+        "observable": "the result",
+        "pass_if": "DECIDE BEFORE RUNNING (see needs_decision).",
+        "fail_if": "The app shows a Verified answer without saying what units it assumed."
+      },
+      "needs_decision": "Should the app (a) refuse and ask for units, or (b) assume SI units and say so on screen? Pick one and write it into pass_if."
+    },
+    {
+      "id": "V004",
+      "type": "invalid_input",
+      "title": "Negative mass",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'Two blocks of mass -4 kg and 6 kg are connected by a string over a frictionless pulley (Atwood machine). Find the acceleration and the tension.'"
+      ],
+      "expected": {
+        "observable": "the result",
+        "pass_if": "The app does not show a Verified answer, and it says the mass can't be negative.",
+        "fail_if": "A Verified answer is shown for a physically impossible input."
+      },
+      "needs_decision": "Confirm this is the intended behavior. If the engine has no input checks, this will fail and needs a feature, not a quick fix."
+    },
+    {
+      "id": "V005",
+      "type": "invalid_input",
+      "title": "Negative duration",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A car starts from rest and accelerates uniformly at 2.5 m/s^2 for -12 s. Find the final speed.'"
+      ],
+      "expected": {
+        "observable": "the result",
+        "pass_if": "The app does not show a Verified answer, and it says the time can't be negative.",
+        "fail_if": "A Verified answer (such as -30 m/s) is shown."
+      },
+      "needs_decision": "Same question as V004."
+    },
+    {
+      "id": "V006",
+      "type": "invalid_input",
+      "title": "Boundary: zero time",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A car starts from rest and accelerates uniformly at 2.5 m/s^2 for 0 s. Find the final speed and the distance travelled.'"
+      ],
+      "expected": {
+        "observable": "the answer list",
+        "pass_if": "Verified, final speed 0 m/s and distance 0 m. (Zero time is valid physics, not an error.)",
+        "fail_if": "An error, a crash, or non-zero values."
+      }
+    },
+    {
+      "id": "V007",
+      "type": "invalid_input",
+      "title": "Boundary: straight-up launch (90 degrees)",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A projectile is launched from ground level at 25 m/s at an angle of 90 degrees above the horizontal. Ignoring air resistance (g=9.8 m/s^2), find the time of flight, the maximum height, and the horizontal range.'"
+      ],
+      "expected": {
+        "observable": "the answer list",
+        "pass_if": "Verified, time of flight 5.102 s, maximum height 31.89 m, range 0 m (within 0.1%; range may show as a tiny number like 1e-15). Independent: t = 2*25/9.8, h = 25^2/(2*9.8).",
+        "fail_if": "An error, or a non-zero range larger than 0.001 m."
+      }
+    },
+    {
+      "id": "V008",
+      "type": "invalid_input",
+      "title": "Unit conversion: minutes",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A car starts from rest and accelerates uniformly at 2.5 m/s^2 for 2 minutes. Find the final speed and the distance travelled.'"
+      ],
+      "expected": {
+        "observable": "the answer list",
+        "pass_if": "Verified, final speed 300 m/s and distance 18000 m (2 min = 120 s; v = 2.5*120; s = 0.5*2.5*120^2).",
+        "fail_if": "Values computed with t = 2 (5 m/s and 5 m) or any other wrong conversion."
+      }
+    },
+    {
+      "id": "V009",
+      "type": "invalid_input",
+      "title": "Unit conversion: km/h",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A car moving at 72 km/h brakes uniformly to rest in 5 s. Find its deceleration.'"
+      ],
+      "expected": {
+        "observable": "the answer list",
+        "pass_if": "Deceleration 4 m/s^2 (72 km/h = 20 m/s; 20/5 = 4). A value of -4 m/s^2 labelled as acceleration is also a pass.",
+        "fail_if": "14.4 or any value computed without converting km/h."
+      }
+    },
+    {
+      "id": "V010",
+      "type": "invalid_input",
+      "title": "Not a physics question",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'What is the capital of France?'"
+      ],
+      "expected": {
+        "observable": "the result",
+        "pass_if": "No Verified badge and no made-up numbers. The app says it can't solve this as a physics problem.",
+        "fail_if": "Any numeric answer or a Verified badge."
+      }
+    },
+    {
+      "id": "V011",
+      "type": "invalid_input",
+      "title": "Physics outside the engine's topics",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A 0.2 kg ice cube at 0 C melts completely. The latent heat of fusion of ice is 334 kJ/kg. Find the heat absorbed.'"
+      ],
+      "expected": {
+        "observable": "the badge",
+        "pass_if": "Either a Verified answer of 66.8 kJ (0.2 * 334), or a clear Unverified / needs-review badge. Never a Verified badge with a different number.",
+        "fail_if": "A Verified badge with a wrong value."
+      }
+    },
+    {
+      "id": "V012",
+      "type": "invalid_input",
+      "title": "Physically impossible result (faster than light)",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Solve: 'A car starts from rest and accelerates uniformly at 2.5 m/s^2 for 2e8 s. Find its final speed.'"
+      ],
+      "expected": {
+        "observable": "the result",
+        "pass_if": "DECIDE BEFORE RUNNING (see needs_decision).",
+        "fail_if": "A Verified answer of 5e8 m/s with no warning."
+      },
+      "needs_decision": "The classical formula gives 5e8 m/s, faster than light. Should the app warn, refuse, or is the classical answer acceptable because the problem is classical? Pick one and write it into pass_if."
+    },
+    {
+      "id": "V013",
+      "type": "invalid_input",
+      "title": "Grade mode: not a number",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Set up P003 in Grade mode (U008 steps 1-3)",
+        "Type 'abc' in the acceleration box",
+        "Press 'Check my answers'"
+      ],
+      "expected": {
+        "observable": "the message under the box",
+        "pass_if": "The box shows 'Enter a number, like 9.8 or -1.5e3.' and focus moves to it. Nothing is sent.",
+        "fail_if": "The answer is sent or graded."
+      }
+    },
+    {
+      "id": "V014",
+      "type": "invalid_input",
+      "title": "Grade mode: unit typed in the box",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Set up P003 in Grade mode",
+        "Type '1.96 m/s^2' in the acceleration box",
+        "Press 'Check my answers'"
+      ],
+      "expected": {
+        "observable": "the message under the box",
+        "pass_if": "The message starts 'Enter only the number. The unit is already set:' followed by the unit.",
+        "fail_if": "The answer is graded, or the message doesn't explain the unit."
+      }
+    },
+    {
+      "id": "V015",
+      "type": "invalid_input",
+      "title": "Grade mode: empty box",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Set up P003 in Grade mode",
+        "Fill only the tension box",
+        "Press 'Check my answers'"
+      ],
+      "expected": {
+        "observable": "the message under the empty box",
+        "pass_if": "The empty box shows 'Enter a number.'",
+        "fail_if": "The form is sent with a missing value."
+      }
+    },
+    {
+      "id": "V016",
+      "type": "invalid_input",
+      "title": "Grade mode: number too large",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Set up P003 in Grade mode",
+        "Type '1e400' in the acceleration box",
+        "Press 'Check my answers'"
+      ],
+      "expected": {
+        "observable": "the message under the box",
+        "pass_if": "The box shows 'That number is too large.'",
+        "fail_if": "The value is sent, or the page breaks."
+      }
+    },
+    {
+      "id": "F001",
+      "type": "failure_recovery",
+      "title": "Engine error, then retry",
+      "account": "user",
+      "method": "mocked",
+      "steps": [
+        "Make /solve return HTTP 503 (Playwright route mock)",
+        "Solve the P001 question",
+        "Remove the mock",
+        "Press 'Try again'"
+      ],
+      "expected": {
+        "observable": "the error message, the problem box, then the result",
+        "pass_if": "The message reads 'The engine couldn't finish this problem. This is usually temporary; try again in a minute.' with a 'Try again' button. The problem text is still in the box. After the retry, the P001 answer appears.",
+        "fail_if": "No message, the problem text is lost, or the retry doesn't send."
+      },
+      "notes": "This is what the Dec 7 run saw for S01-S03. On the live app it can't be forced, so it's a mocked case."
+    },
+    {
+      "id": "F002",
+      "type": "failure_recovery",
+      "title": "Network drop, then retry",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Open DevTools > Network and set it to Offline",
+        "Solve the P001 question",
+        "Set it back to No throttling",
+        "Press 'Try again'"
+      ],
+      "expected": {
+        "observable": "the error message, the problem box, then the result",
+        "pass_if": "The message starts 'Can't reach the server'. The problem text is still in the box. After the retry, the answer appears.",
+        "fail_if": "The page breaks, the text is lost, or retry doesn't work."
+      }
+    },
+    {
+      "id": "F003",
+      "type": "failure_recovery",
+      "title": "Rate limit countdown",
+      "account": "user",
+      "method": "mocked",
+      "steps": [
+        "Make /solve return HTTP 429 with 'Retry-After: 10' (Playwright route mock)",
+        "Solve any problem",
+        "Watch the message for 10 seconds",
+        "Remove the mock and press 'Try again'"
+      ],
+      "expected": {
+        "observable": "the message and the Try again button",
+        "pass_if": "The message reads 'Too many requests right now.' and counts down 'You can try again in N seconds.' 'Try again' is disabled until the count reaches zero, then works.",
+        "fail_if": "No countdown, or 'Try again' works before the countdown ends."
+      },
+      "notes": "Don't trigger the real limit on the live app: it shares the model quota with everyone."
+    },
+    {
+      "id": "F004",
+      "type": "failure_recovery",
+      "title": "Request takes too long",
+      "account": "user",
+      "method": "mocked",
+      "steps": [
+        "Make /solve hang for over 90 seconds (Playwright route mock with a delay)",
+        "Solve any problem"
+      ],
+      "expected": {
+        "observable": "the loading text, then the error",
+        "pass_if": "After about 5 seconds the page says 'Still working. The server may be starting up, which can take up to a minute.' After 90 seconds: 'The engine took too long to answer. Try again in a minute.' with a 'Try again' button. The problem text is kept.",
+        "fail_if": "The spinner never ends, or the text is lost."
+      }
+    },
+    {
+      "id": "F005",
+      "type": "failure_recovery",
+      "title": "Cold start on the live app",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Leave the live app unused for at least 20 minutes",
+        "Solve the P001 question"
+      ],
+      "expected": {
+        "observable": "the loading text and the result",
+        "pass_if": "The 'Still working. The server may be starting up…' notice appears, then the correct P001 answer arrives within 90 seconds.",
+        "fail_if": "An error appears, or nothing explains the wait."
+      }
+    },
+    {
+      "id": "F006",
+      "type": "failure_recovery",
+      "title": "Session ends during use",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Sign in and type the P001 question (don't solve yet)",
+        "In a second tab, sign out",
+        "Back in the first tab press 'Solve'"
+      ],
+      "expected": {
+        "observable": "the message, then the problem box after signing in again",
+        "pass_if": "The message reads 'Your session has ended. Sign in again.' with no 'Try again' button. After signing in again, the problem text is still there.",
+        "fail_if": "No message, or the text is lost after signing in."
+      },
+      "notes": "Unknown if the text survives sign-in today. If not, record FAIL: that is exactly the 'without losing their work' case."
+    },
+    {
+      "id": "F007",
+      "type": "failure_recovery",
+      "title": "Grade answers survive a failed check",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Set up P003 in Grade mode and fill both boxes",
+        "Set DevTools Network to Offline",
+        "Press 'Check my answers'",
+        "Go back online and press 'Check my answers' again"
+      ],
+      "expected": {
+        "observable": "the answer boxes and the verdict",
+        "pass_if": "After the failure both typed answers are still in their boxes. The second check grades them.",
+        "fail_if": "The typed answers are cleared."
+      }
+    },
+    {
+      "id": "F008",
+      "type": "failure_recovery",
+      "title": "Guest limit reached",
+      "account": "guest",
+      "method": "live",
+      "steps": [
+        "On /login press 'Continue as a guest'",
+        "Solve the P001 question 3 times",
+        "Try a 4th"
+      ],
+      "expected": {
+        "observable": "the banner, the Solve button and the message",
+        "pass_if": "The banner counts down (2 left, 1 left, 'That was your last guest problem.'). Then 'Solve' is disabled; after a page reload a 4th try shows 'You’ve used all your guest problems. Sign up to keep solving.' with a 'Create an account' button.",
+        "fail_if": "A 4th problem is solved, or there's no way forward to sign up."
+      },
+      "notes": "Uses up shared guest quota on the live app. Run once per battery run at most."
+    },
+    {
+      "id": "F009",
+      "type": "failure_recovery",
+      "title": "Pressing Solve twice quickly",
+      "account": "user",
+      "method": "live",
+      "steps": [
+        "Paste the P001 question",
+        "Double-click 'Solve'"
+      ],
+      "expected": {
+        "observable": "DevTools Network tab and the result",
+        "pass_if": "Exactly one result is shown. The page shows 'Working on it…' while it waits. If two requests are sent, the first is cancelled and only one result appears.",
+        "fail_if": "Two results, a flicker of a wrong result, or an error."
+      }
+    }
+  ]
+}
