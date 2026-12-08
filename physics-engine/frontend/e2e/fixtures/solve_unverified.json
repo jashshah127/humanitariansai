@@ -1,0 +1,20 @@
+{
+  "answer": null,
+  "assumptions": [],
+  "badge": "Unverified - AI reasoning, not symbolically checked",
+  "candidates": null,
+  "card_id": null,
+  "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap.",
+  "formula_latex": [],
+  "formula_used": null,
+  "general_answer_latex": null,
+  "hints": null,
+  "knowns": null,
+  "latency_ms": 0.302100001135841,
+  "needs_llm_completion": true,
+  "route": "no_deterministic_path",
+  "sources": {
+    "m": "0.2 kg"
+  },
+  "verification": "unverified"
+}
