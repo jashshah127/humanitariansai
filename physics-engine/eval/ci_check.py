@@ -577,19 +577,25 @@ def redaction_rules():
         "SSN 123-45-6789": ("SSN [ID]", 1),
         "I'm jane@uni.edu, NUID 002123456, cell 617.555.1234: a 2 kg block":
             ("I'm [EMAIL], NUID [ID], cell [PHONE]: a 2 kg block", 3),
+        "Hi, my name is Priya Sharma, email priya.sharma@example.com, phone 617-555-0199. A 2 kg block":
+            ("Hi, my name is [NAME], email [EMAIL], phone [PHONE]. A 2 kg block", 3),
+        "I'm Jane and I'm stuck": ("I'm [NAME] and I'm stuck", 1),
+        "Name: Omar Ali": ("Name: [NAME]", 1),
+        "Call me Ana.": ("Call me [NAME].", 1),
     }
     physics = [
         "A 1500-kg car accelerates at 9.8 m/s^2 for 12.5 s.",
         "c = 300000000 m/s and G = 6.67e-11 N m^2/kg^2",
         "Charges q1 = +3.0e-6 C and q2 = -2.0e-6 C, 0.050 m apart; range 1.2-3.4 m.",
         "Voltage 120 V, 60 Hz, 2023-11-03 lab, resistors 100 200 3000 ohm",
+        "I am given a 2 kg block; using Newton's second law and Ohm's law, I'm stuck.",
     ]
     wrong = {s: redact(s) for s, want in pii.items() if redact(s) != want}
     wrong.update({s: redact(s) for s in physics if redact(s) != (s, 0)})
     wrong.update({s: "second pass changed it" for s, (out, _) in pii.items() if redact(out) != (out, 0)})
     if wrong:
         return False, f"wrong for: {wrong}"
-    return True, "emails/links/phones/IDs replaced and counted; physics numbers untouched; second pass is a no-op"
+    return True, "emails/links/phones/IDs and self-introduced names replaced and counted; physics untouched; second pass is a no-op"
 
 
 def embedding_rules():

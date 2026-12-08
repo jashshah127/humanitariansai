@@ -3,8 +3,10 @@
 What the Physics Engine keeps about the problems students solve, who can see it, how long it is kept, and how it
 is deleted.
 
-**Status (2026-12-07):** proposed. The team must agree the retention period before the clean-up job is applied to
-the hosted project. Until then it runs only on local and test databases.
+**Status (2026-12-08):** agreed by the CI/CD lead, on three conditions, all met: (1) the clean-up deletes the
+embedding as well as the text; (2) a test shows a made-up name, email and phone number removed before saving;
+(3) backups are kept for less than 90 days (30). Tests: `eval/rls_tests.py`, "data retention" and "personal details
+removed before saving (end to end)".
 
 ---
 
@@ -24,8 +26,9 @@ answers yet (the admin dashboard and the problem-history page). Nothing is kept 
 | An embedding (a list of numbers capturing meaning) for "find similar problems" | |
 | For admin tag edits: which admin edited, and when | |
 
-**Known limit:** a name typed into a problem can stay in the text. A computer can't reliably tell a person's name
-from a physics name ("Jane" vs "Newton"). This is why only admins can read the text.
+**Names:** a name is removed when a student introduces themselves ("my name is…", "I'm…", "I am…", "name:",
+"call me…"). **Known limit:** a name anywhere else ("ask Jane") can stay in the text. A computer can't reliably tell
+a person's name from a physics name ("Jane" vs "Newton"). This is why only admins can read the text.
 
 ## 3. Who can see it
 
@@ -37,7 +40,7 @@ from a physics name ("Jane" vs "Newton"). This is why only admins can read the t
 
 ## 4. How long it is kept
 
-- **Proposed: 90 days** from the hour it was saved. Long enough for monthly trends and for spotting problems the
+- **90 days** from the hour it was saved. Long enough for monthly trends and for spotting problems the
   engine needs to learn; short enough that old questions don't build up.
 - The period is a single setting (`public.data_retention`, between 7 and 3,650 days). Changing it is a one-line
   update by the database owner, not a code change.
@@ -47,9 +50,12 @@ from a physics name ("Jane" vs "Newton"). This is why only admins can read the t
 - A database job, **`purge-expired-problems`**, runs **every night at 03:30 UTC** and deletes every saved problem
   older than the retention period. It runs inside the database: nobody can trigger it, or change the period, from a
   browser.
-- Deletion is permanent in the live database.
+- Deletion is permanent in the live database. The **embedding** (the "meaning fingerprint" used for similar-problem
+  search) is stored on the same row as the text, so it is deleted with it. No other table stores embeddings; a test
+  checks both.
 - **Backups:** any backup holds copies for as long as the backup is kept. Backups must be stored privately and be
-  deleted on the same schedule or sooner (for example, keep backups for at most 14 days).
+  deleted on the same schedule or sooner. **Backups are kept for 30 days**, so a deleted problem is gone from every
+  copy within 120 days of being saved.
 
 ## 6. Third-party processing (AI)
 

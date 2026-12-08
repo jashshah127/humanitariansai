@@ -1,7 +1,8 @@
 -- Data retention for problems_log (plan week 9; docs/data-retention-policy.md).
 --
 -- Saved problems are kept for a fixed number of days, then deleted automatically every night.
--- PROPOSED 90 days -- to be agreed by the team before this is applied to the hosted project.
+-- 90 days, agreed by the CI/CD lead on 2026-12-08 (conditions: embeddings deleted too; names, emails and phones
+-- removed before saving; backups kept 30 days). See docs/data-retention-policy.md.
 --
 --   data_retention     one row per table: how many days to keep (7 to 3650). Changing the period
 --                      is a one-line update, no code change. Admins can read it; nobody can change

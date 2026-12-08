@@ -670,7 +670,8 @@ def retention_tests(alice, admin):
     mark = f"{TEXT_TAG} retention"
     ids = {}
     for name, at in [("old", "2025-09-01T10:00:00Z"), ("on the cutoff", "2025-10-22T00:00:00Z"), ("recent", "2026-01-10T10:00:00Z")]:
-        st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{mark} {name}", "created_at": at},
+        st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{mark} {name}", "created_at": at,
+                     "embedding": "[" + ",".join(["0"] * 767 + ["1"]) + "]", "embedding_model": "fake-embed"},
                      prefer="return=representation", **SERVER)
         ids[name] = d[0]["id"] if st == 201 else None
     if None in ids.values():
@@ -693,6 +694,15 @@ def retention_tests(alice, admin):
         check("90-day setting: the old problem is deleted", alive(), ["on the cutoff", "recent"])
         check("  ...the purge reports how many it deleted", n >= 1, True)
         check("  ...a problem exactly on the cutoff is kept (only older ones go)", "on the cutoff" in alive(), True)
+        # Harsh's condition 1: the embedding goes with the text. It is a column on the same row, so
+        # the row's deletion removes both; checked directly, and no other app table stores embeddings.
+        check("  ...the old problem's embedding is gone too (no row, no vector left)",
+              sql(f"select count(*) from public.problems_log where id = '{ids['old']}'"), "0")
+        check("  ...the kept problems still have theirs",
+              sql(f"select count(*) from public.problems_log where id in ('{ids['on the cutoff']}', '{ids['recent']}') and embedding is not null"), "2")
+        check("  ...problems_log is the only app table that stores embeddings",
+              sql("select string_agg(distinct c.table_name, ',') from information_schema.columns c "
+                  "where c.table_schema = 'public' and c.udt_name = 'vector'"), "problems_log")
         st, d = call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", body={"keep_days": 3}, **SERVER)
         check("a period under 7 days is refused (23514)", (st, code(d)), (400, "23514"))
         st, d = call("GET", "/rest/v1/data_retention?select=table_name,keep_days", adm_tok)
@@ -705,6 +715,28 @@ def retention_tests(alice, admin):
         check("nobody can run the purge from a browser", st in (401, 403, 404), True)
     finally:
         keep(90)
+
+
+def redaction_end_to_end():
+    """Harsh's condition 2: a made-up name, email and phone number are removed BEFORE saving.
+    Goes through the server's real save path (problem_log.save_row -> SupabaseLogStore) into the
+    database, then reads back exactly what was stored."""
+    print("\npersonal details removed before saving (end to end)")
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+    from problem_log import save_row, SupabaseLogStore
+    query = (f"{TEXT_TAG} Hi, my name is Priya Sharma, email priya.sharma@example.com, phone 617-555-0199. "
+             "A 2 kg block slides down a 30 degree ramp. How fast is it after 3 m?")
+    saved = save_row(query, {"verification": "unverified", "trace": {"route": "no_deterministic_path"}},
+                     SupabaseLogStore(URL, SECRET))
+    st, d = call("GET", f"/rest/v1/problems_log?id=eq.{saved[0]}&select=problem_text,redactions", **SERVER)
+    row = d[0] if st == 200 and d else {}
+    text = row.get("problem_text", "")
+    check("stored text has no name, email or phone",
+          [x for x in ("Priya", "Sharma", "priya.sharma@example.com", "617-555-0199") if x in text], [])
+    check("  ...markers stored in their place", all(m in text for m in ("[NAME]", "[EMAIL]", "[PHONE]")), True)
+    check("  ...3 items counted", row.get("redactions"), 3)
+    check("  ...the physics is untouched", "A 2 kg block slides down a 30 degree ramp. How fast is it after 3 m?" in text, True)
 
 
 def privilege_tests():
@@ -856,6 +888,7 @@ if __name__ == "__main__":
         trend_tests(alice, admin)
         alert_tests(alice, admin)
         retention_tests(alice, admin)
+        redaction_end_to_end()
         privilege_tests()
         role_tests(alice, bob, admin)
         guest_tests(alice)
