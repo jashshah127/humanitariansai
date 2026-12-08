@@ -32,4 +32,10 @@ describe("ProblemInput", () => {
     expect(box).toHaveAttribute("aria-invalid", "true");
     expect(container.textContent).toContain("3 characters over the limit");
   });
+
+  it("uses the singular for one character over", () => {
+    const { container } = setup("x".repeat(MAX_CHARS + 1));
+    expect(container.textContent).toContain("1 character over the limit");
+    expect(container.textContent).not.toContain("1 characters");
+  });
 });
