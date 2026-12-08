@@ -1,0 +1,1 @@
+import{f as n,j as s,m as e,L as i,P as t}from"./index-CBQWcmBf.js";import{C as m}from"./Card-BMlLLCsv.js";function l({title:a,children:r}){return n(a),s.jsxs("main",{className:e.page,children:[s.jsx("p",{className:e.brand,children:s.jsx(i,{to:"/",children:t})}),s.jsx(m,{title:a,headingLevel:1,padding:"lg",children:r})]})}export{l as A};
