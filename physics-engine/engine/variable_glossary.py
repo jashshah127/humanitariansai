@@ -367,6 +367,14 @@ def normalize_parse(knowns, unknowns):
             renamed[name] = canonical
         norm_unknowns.append(canonical)
 
+    # V0 is the RC card's battery voltage; V is a plain resistor circuit's. The model
+    # reads "a 12 V source" as V0 even with no capacitor in the problem, and then the
+    # series-parallel card (which needs V) never matches (battery P012, 2026-12-09).
+    # With no capacitance given, V0 can only mean the source voltage.
+    if "V0" in norm_knowns and "V" not in norm_knowns and "C" not in norm_knowns:
+        norm_knowns["V"] = norm_knowns.pop("V0")
+        renamed["V0"] = "V"
+
     return norm_knowns, norm_unknowns, {"renamed": renamed, "unrecognized": unrecognized}
 
 
