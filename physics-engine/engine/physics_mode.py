@@ -34,6 +34,7 @@ import sympy as sp
 from parse import parse_problem, ParseError
 from pipeline import solve_physics_problem,symbolic_latex
 from event_log import EventLog
+import sanity
 from formula_kb import ALL_CARDS
 from grounding import ungrounded, reason_text
 
@@ -245,6 +246,11 @@ def review_reasons(solution, parsed):
     if unrecognized:
         reasons.append("the problem mentions quantities the engine could not place: "
                        + ", ".join(str(u) for u in unrecognized))
+    # 3. The problem doesn't make physical sense, or a number came without its unit
+    #    (sanity.py; battery V003, V004, V005, V012).
+    card = _CARDS_BY_ID.get((solution.get("retrieve") or {}).get("matched"))
+    if card is not None:
+        reasons += sanity.problems(card, parsed, solution.get("final_answer"))
     blockers = grounding_blockers(solution, parsed.get("grounding"))
     if blockers:
         reasons.append(reason_text(blockers))

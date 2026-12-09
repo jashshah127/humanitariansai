@@ -55,8 +55,16 @@ describe("postJson", () => {
     expect((await errorFrom(postJson("/solve", {}, "t"))).kind).toBe("http");
   });
 
-  it("explains a 503 as a temporary engine error", async () => {
-    vi.stubGlobal("fetch", reply(503, { error: "detail" }));
+  it("shows the server's own message on a 503", async () => {
+    const msg = "Guest access can’t be checked right now. Try again in a minute, or sign up.";
+    vi.stubGlobal("fetch", reply(503, { error: msg }));
+    const err = await errorFrom(postJson("/grade", {}, "t"));
+    expect(err.kind).toBe("http");
+    expect(err.message).toBe(msg);
+  });
+
+  it("explains a 503 with no message as a temporary engine error", async () => {
+    vi.stubGlobal("fetch", reply(503, {}));
     const err = await errorFrom(postJson("/grade", {}, "t"));
     expect(err.kind).toBe("http");
     expect(err.message).toMatch(/try again in a minute/);

@@ -32,6 +32,7 @@ export const USERS = {
   user: { email: "e2e-user@example.test", password: PASSWORD },
   admin: { email: "e2e-admin@example.test", password: PASSWORD },
   auth: { email: "e2e-auth@example.test", password: PASSWORD },
+  reset: { email: "e2e-reset@example.test", password: PASSWORD },
   // Only the sign-out test uses this: signing out ends every session of the account.
   signout: { email: "e2e-signout@example.test", password: PASSWORD },
 };
