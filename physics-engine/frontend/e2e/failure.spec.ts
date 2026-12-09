@@ -9,7 +9,7 @@ test("F001 engine error, then retry, keeps the problem text", async ({ page }) =
   await page.goto("/app");
   await page.route("**/solve", (route) =>
     route.request().method() === "POST"
-      ? route.fulfill({ status: 503, json: { error: "solve failed" } })
+      ? route.fulfill({ status: 503, json: { error: "The engine couldn't finish this problem. This is usually temporary; try again in a minute." },})
       : route.fallback(),
   );
   await submitProblem(page, PROBLEMS.kinematics);
