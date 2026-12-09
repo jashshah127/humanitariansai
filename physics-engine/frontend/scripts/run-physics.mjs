@@ -106,10 +106,18 @@ async function runCase(page, c) {
 
   if (reply.status() !== 200) {
     const alert = page.getByRole("alert");
-    await alert.first().waitFor({ timeout: 10_000 }).catch(() => {});
+    await alert
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => {});
     await page.screenshot({ path: shot, fullPage: true });
     const text = (await alert.allTextContents()).join(" ").trim();
-    return { status: "error", observed: `HTTP ${reply.status()}: ${text || "(no message)"}`, evidence, ms };
+    return {
+      status: "error",
+      observed: `HTTP ${reply.status()}: ${text || "(no message)"}`,
+      evidence,
+      ms,
+    };
   }
 
   const data = await reply.json();
@@ -130,7 +138,9 @@ async function runCase(page, c) {
     }
     values[exp.symbol] = hit.by === "name" ? hit.value : `${hit.value} (shown as ${hit.key})`;
     if (!within(hit.value, exp.value, exp.relative_tolerance)) {
-      problems.push(`${exp.symbol} = ${hit.value}, expected ${exp.value} ± ${exp.relative_tolerance * 100}%`);
+      problems.push(
+        `${exp.symbol} = ${hit.value}, expected ${exp.value} ± ${exp.relative_tolerance * 100}%`,
+      );
     }
   }
   return {
@@ -163,13 +173,21 @@ try {
   await signIn(page);
   for (const [i, c] of cases.entries()) {
     if (stopReason) {
-      results.push({ case_id: c.id, status: "blocked", observed: null, evidence: null, notes: stopReason });
+      results.push({
+        case_id: c.id,
+        status: "blocked",
+        observed: null,
+        evidence: null,
+        notes: stopReason,
+      });
       continue;
     }
     if (i > 0) await page.waitForTimeout(GAP_MS);
     const r = await runCase(page, c);
     results.push({ case_id: c.id, ...r });
-    console.log(`${c.id}  ${r.status.toUpperCase().padEnd(5)}  ${r.notes || ""}${r.status === "error" ? r.observed : ""}`);
+    console.log(
+      `${c.id}  ${r.status.toUpperCase().padEnd(5)}  ${r.notes || ""}${r.status === "error" ? r.observed : ""}`,
+    );
     errorsInRow = r.status === "error" ? errorsInRow + 1 : 0;
     if (errorsInRow >= STOP_AFTER_ERRORS) {
       stopReason = `Stopped after ${STOP_AFTER_ERRORS} engine errors in a row, to save the model quota.`;
@@ -195,6 +213,10 @@ const out = {
   counts,
   results,
 };
-const file = path.join(BATTERY_DIR, "results", `${today}-physics${only ? "-" + only.join("-") : ""}.json`);
+const file = path.join(
+  BATTERY_DIR,
+  "results",
+  `${today}-physics${only ? "-" + only.join("-") : ""}.json`,
+);
 writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
 console.log(`\n${JSON.stringify(counts)}\nWrote ${path.relative(process.cwd(), file)}`);
