@@ -17,9 +17,12 @@ THE TRADE-OFF: physics text is full of numbers, so every rule is deliberately na
   - ID numbers         -> only when labelled (NUID, student ID, SSN ...) or in the SSN
                           layout 123-45-6789. An unlabelled 9-digit number is left alone
                           for the same reason.
-  - names              -> NOT handled. No rule separates "Jane" from "Newton" or "Ohm";
-                          that needs a name-recognition model. The table is therefore
-                          *mostly* de-identified (an open point under Q6).
+  - names              -> only when a student introduces themselves: "my name is Jane Doe",
+                          "name: Jane", "I'm Jane", "I am Jane Doe", "call me Jane". One to three
+                          capitalised words after those phrases; the phrase itself stays. A name
+                          anywhere else ("ask Jane", "Thanks, Jane") is NOT caught: no rule
+                          separates "Jane" from "Newton" or "Ohm" without a name-recognition
+                          model. The table is therefore *mostly* de-identified.
 Missing a phone number is a privacy cost; mangling "300000000 m/s" would make the log wrong
 for everyone. The rules lean towards keeping physics intact and say so here.
 """
@@ -41,6 +44,12 @@ _PHONE = re.compile(
     r"|\d{3}[.-]\d{3}[.-]\d{4}"                                   # 617-555-1234
     r")(?![\w-]|\.\d)")
 
+# Self-introductions only. Case-sensitive on the name itself (capital, then lower-case letters), so
+# "I am given a 2 kg block" and "I'm stuck" are left alone; the intro phrase is case-insensitive.
+_SELF_NAME = re.compile(
+    r"(\b(?:[Mm]y\s+name\s+is|[Nn]ame\s*[:-]|I'm|I\s+am|I’m|[Cc]all\s+me)\s+)"
+    r"[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?(?:\s+[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?){0,2}\b")
+
 # Order matters: a link can contain an "@" or digits, so links go first; labelled IDs go
 # before phones so "Student ID: 617-555-1234" is counted once, as an ID.
 _RULES = (
@@ -49,6 +58,7 @@ _RULES = (
     (_LABELLED_ID, r"\1[ID]"),
     (_SSN, "[ID]"),
     (_PHONE, "[PHONE]"),
+    (_SELF_NAME, r"\1[NAME]"),
 )
 
 

@@ -3,7 +3,7 @@
 What the frontend calls, what it sends, and what comes back, including every error it should handle.
 For *why* it works this way (token checks, roles, RLS), see [auth-architecture.md](auth-architecture.md).
 
-**Status (2026-12-02):** updated for guest access, `/similar` and the admin dashboard (PR #14 and after). No keys or project URLs appear here.
+**Status (2026-12-09):** updated for guest access, `/similar`, the admin dashboard and the weekly digest. No keys or project URLs appear here.
 
 ---
 
@@ -234,7 +234,16 @@ const { data: status } = await supabase.rpc("dashboard_unverified_status");  // 
 Admins can read alerts and acknowledge them (only those two columns). Nobody can create, change or delete them
 from a browser.
 
-### 5.6 Limits
+### 5.6 Weekly digest
+A short summary of last week's numbers, written once a week by `digest.py` (`docs/weekly-digest.md`).
+```ts
+const { data } = await supabase.from("admin_digests")
+  .select("week_start, week_end, summary, source").order("week_start", { ascending: false }).limit(1);
+// summary: plain sentences, then highlight lines starting with "- "; source: "ai" or "plain"
+```
+Admins only; read-only from a browser.
+
+### 5.7 Limits
 - The live site saves nothing until the server's secret key is set on Render.
 - Grade and difficulty have no agreed definitions yet; they're the AI's own judgement.
 - Each solve uses 3 AI calls (read, tag, embed) on the free plan.
@@ -249,10 +258,10 @@ from a browser.
 - [ ] On `503`: show the server's `error` text with a retry button. Don't sign the user out.
 - [ ] After sign-in: call `GET /me` and show admin features only when `role === "admin"`.
 - [ ] Optional: a short note near the problem box: "Don't include personal details."
-- [ ] Known server gap: opening `/login`, `/signup` or `/reset-password` directly on the deployed server returns 404
-      (no fallback to `index.html`). This also breaks email links. Fix belongs in `server.py` / `engine/static_files.py`.
+- [x] Opening `/login`, `/signup` or `/reset-password` directly on the deployed server works (SPA deep links,
+      fixed by the frontend lead; checked on the live site on 8 Dec).
 
-## 6. Admin database functions (browser → Supabase)
+## 7. Admin database functions (browser → Supabase)
 
 Called with `supabase.rpc(name, args)` and the user's own sign-in. Every function first checks
 `is_admin()` and runs with the caller's permissions, so a non-admin gets an error, never empty numbers.
@@ -274,6 +283,6 @@ Dates are `[p_from, p_to)`, default the last 30 days. `created_at` is rounded to
 | `42501` | Not an admin, or not signed in | Show "Admins only" |
 | `22023` | A bad argument (range, dimension, limit) | A bug in the page: show a generic error, log the message |
 
-`dashboard_most_asked_by_meaning` compares every pair of problems, so its time grows with the square
-of the count (about 1.8 s for 1,000). Keep `p_max_rows` at 1000. Supabase stops slow requests after a
-few seconds.
+`dashboard_most_asked_by_meaning` compares the newest `p_max_rows` problems with each other only, so its time
+is capped however many problems exist (load test: 1.6 s at 10,000 problems, 1.8 s at 50,000; see
+`docs/load-test.md`). Keep `p_max_rows` at 1000. Supabase stops requests that run longer than 8 seconds.

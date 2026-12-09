@@ -577,19 +577,25 @@ def redaction_rules():
         "SSN 123-45-6789": ("SSN [ID]", 1),
         "I'm jane@uni.edu, NUID 002123456, cell 617.555.1234: a 2 kg block":
             ("I'm [EMAIL], NUID [ID], cell [PHONE]: a 2 kg block", 3),
+        "Hi, my name is Priya Sharma, email priya.sharma@example.com, phone 617-555-0199. A 2 kg block":
+            ("Hi, my name is [NAME], email [EMAIL], phone [PHONE]. A 2 kg block", 3),
+        "I'm Jane and I'm stuck": ("I'm [NAME] and I'm stuck", 1),
+        "Name: Omar Ali": ("Name: [NAME]", 1),
+        "Call me Ana.": ("Call me [NAME].", 1),
     }
     physics = [
         "A 1500-kg car accelerates at 9.8 m/s^2 for 12.5 s.",
         "c = 300000000 m/s and G = 6.67e-11 N m^2/kg^2",
         "Charges q1 = +3.0e-6 C and q2 = -2.0e-6 C, 0.050 m apart; range 1.2-3.4 m.",
         "Voltage 120 V, 60 Hz, 2023-11-03 lab, resistors 100 200 3000 ohm",
+        "I am given a 2 kg block; using Newton's second law and Ohm's law, I'm stuck.",
     ]
     wrong = {s: redact(s) for s, want in pii.items() if redact(s) != want}
     wrong.update({s: redact(s) for s in physics if redact(s) != (s, 0)})
     wrong.update({s: "second pass changed it" for s, (out, _) in pii.items() if redact(out) != (out, 0)})
     if wrong:
         return False, f"wrong for: {wrong}"
-    return True, "emails/links/phones/IDs replaced and counted; physics numbers untouched; second pass is a no-op"
+    return True, "emails/links/phones/IDs and self-introduced names replaced and counted; physics untouched; second pass is a no-op"
 
 
 def embedding_rules():
@@ -901,6 +907,54 @@ def similar_route_order():
     return True, "admin checked before the limiter and the embed call; non-admin/minted/no token refused for free"
 
 
+def server_hardening():
+    """Security review: every reply carries the security headers; oversized, malformed and
+    non-object bodies are refused before any work; a crash never sends its error text."""
+    import io
+    import json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+
+    def handler(method, path, body=b"", length=None):
+        h = server.Handler.__new__(server.Handler)
+        h.command, h.path, h.rfile, h.wfile = method, path, io.BytesIO(body), io.BytesIO()
+        h.headers = {"Content-Length": str(len(body) if length is None else length)}
+        out = {"status": None, "headers": {}}
+        h.send_response = lambda code, msg=None: out.update(status=code)
+        h.send_header = lambda k, v: out["headers"].__setitem__(k, v)
+        h.end_headers = lambda: None
+        return h, out
+
+    def run(method, path, body=b"", length=None):
+        h, out = handler(method, path, body, length)
+        getattr(h, f"do_{method}")()
+        out["body"] = h.wfile.getvalue()
+        return out
+
+    cases = {}
+    r = run("GET", "/health")
+    cases["security headers on a normal reply"] = (
+        {k: r["headers"].get(k) for k in server.SECURITY_HEADERS}, server.SECURITY_HEADERS)
+    cases["body over 64 KB refused (413), unread"] = (run("POST", "/solve", b"", length=10_000_000)["status"], 413)
+    cases["bad Content-Length refused (400)"] = (run("POST", "/solve", b"", length="lots")["status"], 400)
+    cases["invalid text refused (400)"] = (run("POST", "/solve", b"\xff\xfe{")["status"], 400)
+    cases["a JSON list instead of an object refused (400)"] = (run("POST", "/solve", b"[1, 2]")["status"], 400)
+    saved = server.api_health
+    server.api_health = lambda: (_ for _ in ()).throw(RuntimeError("SECRET internal detail /etc/passwd"))
+    try:
+        import contextlib
+        with contextlib.redirect_stderr(io.StringIO()):
+            r = run("GET", "/health")
+    finally:
+        server.api_health = saved
+    cases["a crash answers 500 without its error text"] = ((r["status"], b"SECRET" in r["body"]), (500, False))
+    cases["  ...and still carries the security headers"] = ("X-Frame-Options" in r["headers"], True)
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "security headers on every reply; >64 KB, bad length, bad text, non-object refused; crash text never sent"
+
+
 def model_settings():
     """GEMINI_PARSE_MODEL / GEMINI_TAG_MODELS override the pinned models; unset keeps
     the defaults unchanged."""
@@ -998,6 +1052,30 @@ def problem_logging_rules():
     gate.set()
     logger.wait()
 
+    # Load-test finding (Dec 2026): slow AI calls must not cost saved records. Tagging is held shut
+    # while 30 solves arrive; the enrich queue holds only 5, yet every problem is saved.
+    tag_gate = threading.Event()
+
+    def llm_slow(prompt, schema):
+        tag_gate.wait(5)
+        return llm_ok(prompt, schema)
+
+    s = FakeStore()
+    logger = ProblemLogger(s, llm=llm_slow, enrich_maxsize=5)
+    for i in range(30):
+        logger.submit(f"burst {i}", unsolved)
+    for _ in range(300):                          # saving runs on while tagging is stuck
+        if len(s.inserts) == 30:
+            break
+        threading.Event().wait(0.01)
+    saved_while_stuck = len(s.inserts)
+    tag_gate.set()
+    logger.wait()
+    cases["burst with slow AI: all saved, extra left for backfill"] = (
+        (saved_while_stuck, logger.dropped, logger.outcomes.get("deferred", 0) > 0,
+         logger.outcomes.get("tagged", 0) + logger.outcomes.get("deferred", 0)),
+        (30, 0, True, 30))
+
     with _EnvPatch(SUPABASE_URL="http://supabase.test", SUPABASE_SECRET_KEY=None):
         cases["off without the secret key"] = (configured(), False)
 
@@ -1034,7 +1112,70 @@ def problem_logging_rules():
     if wrong:
         return False, f"wrong for: {wrong}"
     return True, ("stored cleaned + untagged, then tagged; model down -> untagged; worker survives errors; "
-                  "full queue drops; /solve never waits")
+                  "full queue drops; slow AI never costs a saved record; /solve never waits")
+
+def weekly_digest_rules():
+    """Weekly digest: last full week picked right; plain summary from numbers alone; the AI sees
+    numbers only (never problem text); any AI failure, bad shape or invented number falls back to
+    the plain summary; an empty week makes no AI call."""
+    import datetime as dt
+    import json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import digest
+    from classifier import ClassifyError
+
+    n = {"week_start": "2026-11-30", "week_end": "2026-12-07", "total": 40, "verified": 30, "needs_review": 4,
+         "unverified": 6, "untagged": 2, "previous_week_total": 25, "alerts": 1,
+         "top_topics": [{"topic": "Mechanics", "count": 22, "unverified": 5}], "top_cards": [{"card": "MECH-DYN-ATWOOD", "count": 7}]}
+
+    class Store:
+        def __init__(self, numbers):
+            self.n = numbers
+
+        def numbers(self, week):
+            return self.n
+
+    seen = []
+
+    def llm_with(reply):
+        def llm(prompt, schema):
+            seen.append(prompt)
+            if isinstance(reply, Exception):
+                raise reply
+            return json.dumps(reply) if isinstance(reply, dict) else reply, "m1"
+        return llm
+
+    good = {"summary": "40 problems were saved, up from 25. 30 were verified (75%).",
+            "highlights": ["Mechanics had 5 unverified answers", "1 alert was raised"]}
+    wk = dt.date(2026, 11, 30)
+    cases = {}
+    cases["last full week from Wed 9 Dec is Mon 30 Nov"] = (digest.last_full_week(dt.date(2026, 12, 9)), wk)
+    cases["last full week from Mon 7 Dec is Mon 30 Nov"] = (digest.last_full_week(dt.date(2026, 12, 7)), wk)
+    cases["plain summary states the key numbers"] = (
+        all(x in digest.plain_summary(n) for x in ("40 problems", "up 15", "30 were verified (75%)", "Mechanics (22)", "1 unverified-spike")), True)
+    r = digest.build(wk, Store(n), llm_with(good))
+    cases["AI reply used when it only states real numbers"] = ((r["source"], r["model"], r["summary"].startswith("40 problems")), ("ai", "m1", True))
+    cases["the AI is sent numbers only (no problem text field)"] = (
+        ("problem_text" not in seen[-1], json.dumps(n, sort_keys=True) in seen[-1]), (True, True))
+    for label, reply in [("AI down -> plain", ClassifyError("all models failed: 429")),
+                         ("not JSON -> plain", "Sure! Here is your summary"),
+                         ("empty summary -> plain", {"summary": " ", "highlights": []}),
+                         ("invented number -> plain", {"summary": "40 problems, 12 more than usual.", "highlights": []})]:
+        r = digest.build(wk, Store(n), llm_with(reply))
+        cases[label] = ((r["source"], r["summary"] == digest.plain_summary(n)), ("plain", True))
+    before = len(seen)
+    empty = dict(n, total=0, verified=0, needs_review=0, unverified=0, untagged=0, alerts=0, top_topics=[], top_cards=[])
+    r = digest.build(wk, Store(empty), llm_with(good))
+    cases["empty week: no AI call, says so"] = ((len(seen) - before, r["source"], r["summary"]),
+                                                (0, "plain", "No problems were saved in the week of 2026-11-30."))
+    r = digest.build(wk, Store(n), llm_with(good), use_ai=False)
+    cases["--plain makes no AI call"] = ((len(seen) - before, r["source"]), (0, "plain"))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "last full week; plain summary; AI sees numbers only; AI failure, bad shape or invented number -> plain"
+
 
 def spa_deep_links():
     """Page routes (/login, /reset-password, /app/history/42) must get index.html so React
@@ -1701,6 +1842,8 @@ if __name__ == "__main__":
     check("backfill", backfill_rules)
     check("similar search", similar_search_rules)
     check("similar route order", similar_route_order)
+    check("server hardening", server_hardening)
+    check("weekly digest", weekly_digest_rules)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     check("static compression, caching, HEAD", static_serving_rules)

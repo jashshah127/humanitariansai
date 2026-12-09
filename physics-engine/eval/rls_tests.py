@@ -142,14 +142,14 @@ def profiles_tests(alice, bob):
     st, d = call("GET", f"/rest/v1/profiles?select=id&id=eq.{a_id}", b_tok)
     check("bob cannot read alice's profile (0 rows)", (st, len(d)), (200, 0))
     st, d = call("PATCH", f"/rest/v1/profiles?id=eq.{b_id}", b_tok, {"role": "admin"}, prefer="return=representation")
-    check("bob promoting himself via the table changes 0 rows", (st, d), (200, []))
+    check("bob promoting himself via the table is refused (42501)", (st, code(d)), (403, "42501"))
     check("  ...bob is still user", role_of(b_id), "user")
     st, d = call("PATCH", f"/rest/v1/profiles?id=eq.{a_id}", b_tok, {"role": "admin"}, prefer="return=representation")
-    check("bob changing alice's role via the table changes 0 rows", (st, d), (200, []))
+    check("bob changing alice's role via the table is refused (42501)", (st, code(d)), (403, "42501"))
     st, d = call("POST", "/rest/v1/profiles", b_tok, {"id": str(uuid.uuid4()), "role": "admin"})
     check("bob inserting a fake profile is rejected (42501)", (st, code(d)), (403, "42501"))
     st, d = call("GET", "/rest/v1/profiles?select=id")
-    check("no login: reads 0 profiles", (st, len(d)), (200, 0))
+    check("no login: refused, cannot read profiles (42501)", (st, code(d)), (401, "42501"))
 
 
 def topics_tests(alice):
@@ -157,7 +157,7 @@ def topics_tests(alice):
     st, d = call("GET", "/rest/v1/topics?select=topic", alice[0])
     check("signed-in user reads all 17 topic pairs", (st, len(d)), (200, 17))
     st, d = call("GET", "/rest/v1/topics?select=topic")
-    check("no login: reads 0 topics", (st, len(d)), (200, 0))
+    check("no login: refused, cannot read topics (42501)", (st, code(d)), (401, "42501"))
     st, d = call("POST", "/rest/v1/topics", alice[0], {"topic": "Fake", "subtopic": "Fake"})
     check("signed-in user cannot add topics (42501)", (st, code(d)), (403, "42501"))
 
@@ -555,6 +555,10 @@ def most_asked_by_meaning_tests(alice, admin):
     # never on one: a cutoff equal to a score is decided by rounding, not by the code.
     check("a stricter cutoff (0.985) splits the looser group", groups({"p_min_similarity": 0.985}), (200, [3, 1, 1, 1]))
     check("limit 1 returns only the biggest group", groups({"p_limit": 1}), (200, [3]))
+    # Load-test fix: neighbours are looked for only inside the sample (the newest p_max_rows), so the
+    # work stays bounded. The newest 3 (circuit, ramp 2, pulley 3) aren't alike -> three groups of 1.
+    # The old unbounded version matched them against older rows too and gave [3, 2, 1].
+    check("p_max_rows 3: only the newest 3 are compared", groups({"p_max_rows": 3}), (200, [1, 1, 1]))
     check("cutoff below 0.5 is refused (22023)", groups({"p_min_similarity": 0.3}), (400, "22023"))
     check("normal user is refused (42501)", groups({}, a_tok), (403, "42501"))
 
@@ -654,6 +658,171 @@ def alert_tests(alice, admin):
                         "baseline_total", "baseline_share", "is_spike"])))
     st, d = call("POST", "/rest/v1/rpc/dashboard_unverified_status", a_tok, {})
     check("normal user cannot read them (42501)", (st, code(d)), (403, "42501"))
+
+
+def retention_tests(alice, admin):
+    """Data retention: the nightly purge deletes saved problems older than the set period and
+    keeps the rest; the period is a setting, not code; nobody can run the purge or change the
+    setting from a browser. Runs the purge at a fixed 'now' (20 Jan 2026), so with 90 days the
+    cutoff is 22 Oct 2025 -- before every other test's rows."""
+    print("\ndata retention (nightly purge)")
+    (a_tok, _), (adm_tok, _) = alice, admin
+    mark = f"{TEXT_TAG} retention"
+    ids = {}
+    for name, at in [("old", "2025-09-01T10:00:00Z"), ("on the cutoff", "2025-10-22T00:00:00Z"), ("recent", "2026-01-10T10:00:00Z")]:
+        st, d = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "problem_text": f"{mark} {name}", "created_at": at,
+                     "embedding": "[" + ",".join(["0"] * 767 + ["1"]) + "]", "embedding_model": "fake-embed"},
+                     prefer="return=representation", **SERVER)
+        ids[name] = d[0]["id"] if st == 201 else None
+    if None in ids.values():
+        check("server writes the retention test rows", ids, "all written")
+        return
+
+    def alive():
+        st, d = call("GET", f"/rest/v1/problems_log?select=problem_text&problem_text=like.{urllib.request.quote(mark)}*", **SERVER)
+        return sorted(r["problem_text"].split(" retention ")[1] for r in d)
+
+    def keep(days):
+        return call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", body={"keep_days": days}, **SERVER)[0]
+
+    try:
+        keep(400)
+        sql("select public.purge_expired_problems('2026-01-20T00:00:00Z')")
+        check("400-day setting: nothing of ours is old enough to delete", alive(), ["old", "on the cutoff", "recent"])
+        keep(90)
+        n = int(sql("select public.purge_expired_problems('2026-01-20T00:00:00Z')"))
+        check("90-day setting: the old problem is deleted", alive(), ["on the cutoff", "recent"])
+        check("  ...the purge reports how many it deleted", n >= 1, True)
+        check("  ...a problem exactly on the cutoff is kept (only older ones go)", "on the cutoff" in alive(), True)
+        # Harsh's condition 1: the embedding goes with the text. It is a column on the same row, so
+        # the row's deletion removes both; checked directly, and no other app table stores embeddings.
+        check("  ...the old problem's embedding is gone too (no row, no vector left)",
+              sql(f"select count(*) from public.problems_log where id = '{ids['old']}'"), "0")
+        check("  ...the kept problems still have theirs",
+              sql(f"select count(*) from public.problems_log where id in ('{ids['on the cutoff']}', '{ids['recent']}') and embedding is not null"), "2")
+        check("  ...problems_log is the only app table that stores embeddings",
+              sql("select string_agg(distinct c.table_name, ',') from information_schema.columns c "
+                  "where c.table_schema = 'public' and c.udt_name = 'vector'"), "problems_log")
+        st, d = call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", body={"keep_days": 3}, **SERVER)
+        check("a period under 7 days is refused (23514)", (st, code(d)), (400, "23514"))
+        st, d = call("GET", "/rest/v1/data_retention?select=table_name,keep_days", adm_tok)
+        check("admin can read the setting", (st, d), (200, [{"table_name": "problems_log", "keep_days": 90}]))
+        st, d = call("GET", "/rest/v1/data_retention?select=keep_days", a_tok)
+        check("normal user can't read it (0 rows)", (st, len(d) if st == 200 else d), (200, 0))
+        st, d = call("PATCH", "/rest/v1/data_retention?table_name=eq.problems_log", adm_tok, {"keep_days": 3650})
+        check("admin can't change it from a browser (42501)", (st, code(d)), (403, "42501"))
+        st, _ = call("POST", "/rest/v1/rpc/purge_expired_problems", adm_tok, {})
+        check("nobody can run the purge from a browser", st in (401, 403, 404), True)
+    finally:
+        keep(90)
+
+
+def redaction_end_to_end():
+    """Harsh's condition 2: a made-up name, email and phone number are removed BEFORE saving.
+    Goes through the server's real save path (problem_log.save_row -> SupabaseLogStore) into the
+    database, then reads back exactly what was stored."""
+    print("\npersonal details removed before saving (end to end)")
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+    from problem_log import save_row, SupabaseLogStore
+    query = (f"{TEXT_TAG} Hi, my name is Priya Sharma, email priya.sharma@example.com, phone 617-555-0199. "
+             "A 2 kg block slides down a 30 degree ramp. How fast is it after 3 m?")
+    saved = save_row(query, {"verification": "unverified", "trace": {"route": "no_deterministic_path"}},
+                     SupabaseLogStore(URL, SECRET))
+    st, d = call("GET", f"/rest/v1/problems_log?id=eq.{saved[0]}&select=problem_text,redactions", **SERVER)
+    row = d[0] if st == 200 and d else {}
+    text = row.get("problem_text", "")
+    check("stored text has no name, email or phone",
+          [x for x in ("Priya", "Sharma", "priya.sharma@example.com", "617-555-0199") if x in text], [])
+    check("  ...markers stored in their place", all(m in text for m in ("[NAME]", "[EMAIL]", "[PHONE]")), True)
+    check("  ...3 items counted", row.get("redactions"), 3)
+    check("  ...the physics is untouched", "A 2 kg block slides down a 30 degree ramp. How fast is it after 3 m?" in text, True)
+
+
+def digest_tests(alice, admin):
+    """Weekly digest: digest_numbers counts one Monday-to-Sunday week exactly (UTC), with the week
+    before for comparison; only the server key can run it; digests are saved by the script and read
+    by admins only. Rows sit in the fixed weeks of 26 Jan and 2 Feb 2026."""
+    print("\nweekly digest")
+    import os
+    import datetime as dt
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    import digest
+    (a_tok, _), (adm_tok, _) = alice, admin
+    mech, emc = {"topic": "Mechanics", "subtopic": "Dynamics", "tag_source": "llm"}, {"topic": "E&M", "subtopic": "Circuits", "tag_source": "llm"}
+    rows = [({**mech, "verification": "verified", "matched_card": "MECH-DYN-ATWOOD"}, "2026-02-02T10:00:00Z"),
+            ({**mech, "verification": "verified", "matched_card": "MECH-DYN-ATWOOD"}, "2026-02-03T10:00:00Z"),
+            ({**mech, "verification": "unverified"}, "2026-02-04T10:00:00Z"),
+            ({**emc, "verification": "needs_review"}, "2026-02-05T10:00:00Z"),
+            ({"verification": "unverified"}, "2026-02-08T23:00:00Z"),          # Sunday night: still this week
+            ({"verification": "verified"}, "2026-02-09T00:00:00Z"),            # next Monday: not this week
+            ({"verification": "verified"}, "2026-01-30T10:00:00Z"),            # the week before
+            ({"verification": "verified"}, "2026-01-31T10:00:00Z")]
+    for extra, at in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, **extra, "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the digest test rows", st, 201)
+            return
+    try:
+        st, n = call("POST", "/rest/v1/rpc/digest_numbers", body={"p_week_start": "2026-02-02"}, **SERVER)
+        got = {k: n.get(k) for k in ("total", "verified", "needs_review", "unverified", "untagged", "previous_week_total", "alerts")} if st == 200 else (st, n)
+        check("counts one Monday-to-Sunday week exactly, with the week before",
+              got, {"total": 5, "verified": 2, "needs_review": 1, "unverified": 2, "untagged": 1, "previous_week_total": 2, "alerts": 0})
+        check("  ...top topics with their unverified counts",
+              n.get("top_topics") if st == 200 else None,
+              [{"topic": "Mechanics", "count": 3, "unverified": 1}, {"topic": "E&M", "count": 1, "unverified": 0}])
+        check("  ...most-used formula cards", n.get("top_cards") if st == 200 else None, [{"card": "MECH-DYN-ATWOOD", "count": 2}])
+        check("  ...numbers and names only: no problem text anywhere", TEXT_TAG in json.dumps(n), False)
+        st, d = call("POST", "/rest/v1/rpc/digest_numbers", body={"p_week_start": "2026-02-03"}, **SERVER)
+        check("a week must start on a Monday (22023)", (st, code(d)), (400, "22023"))
+        st, d = call("POST", "/rest/v1/rpc/digest_numbers", adm_tok, {"p_week_start": "2026-02-02"})
+        check("an admin can't run it from a browser", st in (401, 403, 404), True)
+
+        def fake_llm(prompt, schema):
+            return json.dumps({"summary": "5 problems were saved, up from 2. 2 were verified.",
+                               "highlights": ["Mechanics had 1 unverified answer"]}), "fake-model"
+
+        store = digest.DigestStore(URL, SECRET)
+        row = digest.build(dt.date(2026, 2, 2), store, fake_llm)
+        store.save(row)
+        store.save(row)                                               # running twice replaces, never duplicates
+        st, d = call("GET", "/rest/v1/admin_digests?week_start=eq.2026-02-02&select=week_end,source,model,summary,numbers", adm_tok)
+        check("script saves the digest; admin reads it (once, even after two runs)",
+              (st, [(r["week_end"], r["source"], r["model"], r["numbers"]["total"]) for r in d] if st == 200 else d),
+              (200, [("2026-02-09", "ai", "fake-model", 5)]))
+        st, d = call("GET", "/rest/v1/admin_digests?select=week_start", a_tok)
+        check("normal user can't read digests (0 rows)", (st, len(d) if st == 200 else d), (200, 0))
+        st, _ = call("GET", "/rest/v1/admin_digests?select=week_start")
+        check("signed out can't read digests", st in (401, 403), True)
+        st, d = call("POST", "/rest/v1/admin_digests", adm_tok, {"week_start": "2026-02-16", "week_end": "2026-02-23",
+                                                                "numbers": {}, "summary": "x", "source": "plain"})
+        check("admin can't write a digest from a browser (42501)", (st, code(d)), (403, "42501"))
+    finally:
+        sql("delete from public.admin_digests where week_start = '2026-02-02'")
+
+
+def privilege_tests():
+    """Least privilege (security review): browser roles hold only what the app uses. Checked in
+    the catalog, because some privileges (TRUNCATE) can't even be attempted through the API."""
+    print("\nleast privilege (security review)")
+
+    def has(role, table, priv):
+        return sql(f"select has_table_privilege('{role}', 'public.{table}', '{priv}')") == "t"
+
+    tables = ["profiles", "topics", "problems_log", "admin_alerts", "admin_digests", "guest_usage", "guest_daily_usage"]
+    check("signed-out visitors hold no privilege on any app table",
+          [t for t in tables for pr in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE") if has("anon", t, pr)], [])
+    check("signed-in users can never DELETE or TRUNCATE app tables",
+          [t for t in tables for pr in ("DELETE", "TRUNCATE") if has("authenticated", t, pr)], [])
+    check("signed-in users read only profiles, topics, problems_log, admin_alerts, admin_digests",
+          sorted(t for t in tables if has("authenticated", t, "SELECT")), ["admin_alerts", "admin_digests", "problems_log", "profiles", "topics"])
+    check("trigger functions can't be executed by browser roles",
+          sql("select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated']) r, "
+              "unnest(array['public.handle_new_user()','public.problems_log_stamp_admin_edit()']::regprocedure[]) f"), "f")
+    check("every security-definer function pins its search_path",
+          sql("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+              "where n.nspname = 'public' and p.prosecdef and not exists "
+              "(select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')"), "0")
 
 
 def role_tests(alice, bob, admin):
@@ -780,6 +949,10 @@ if __name__ == "__main__":
         most_asked_by_meaning_tests(alice, admin)
         trend_tests(alice, admin)
         alert_tests(alice, admin)
+        retention_tests(alice, admin)
+        redaction_end_to_end()
+        digest_tests(alice, admin)
+        privilege_tests()
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
