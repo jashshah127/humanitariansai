@@ -445,8 +445,12 @@ NAMED_OBJECTS = {
     },
     "from_rest": {
         # Starting speed (MECH-001). Exact phrases only -- NOT "comes to rest",
-        # which means the FINAL speed is zero, the opposite case.
-        "words": ["from rest", "initially at rest"],
+        # which means the FINAL speed is zero, the opposite case. Also left out on
+        # purpose, because they don't always mean v0 = 0: bare "released" ("released at
+        # 5 m/s"), "stationary" (often the OTHER cart in a collision) and bare "at rest"
+        # ("ends at rest"). Those get Needs review from the grounding check instead.
+        "words": ["from rest", "initially at rest", "dropped", "starts at rest",
+                  "begins at rest", "initially stationary", "from a standstill"],
         "values": {"v0": 0},  # fill from the book: 0
         "source": "TODO: book title, edition, page",
     },

@@ -3,7 +3,7 @@
 What the frontend calls, what it sends, and what comes back, including every error it should handle.
 For *why* it works this way (token checks, roles, RLS), see [auth-architecture.md](auth-architecture.md).
 
-**Status (2026-12-02):** updated for guest access, `/similar` and the admin dashboard (PR #14 and after). No keys or project URLs appear here.
+**Status (2026-12-09):** updated for guest access, `/similar`, the admin dashboard and the weekly digest. No keys or project URLs appear here.
 
 ---
 
@@ -70,8 +70,8 @@ origin that carries `Authorization` will fail. This works because:
 | `GET /stats` | No | — | Route split and latency summary |
 | `GET /me` | **Yes** | — | Who is calling and their role (below) |
 | `POST /solve` | **Yes** | `{"query": str, "session_id": str, "render": "solve" \| "tutor"}` | The solve result (`frontend/src/api/types.ts`, `engine/physics_mode_api.json`) |
-| `POST /parse` | **Yes** | `{"query": str}` | `{"gradable": bool, "reason"?, "unknowns", "given", "parsed"}` |
-| `POST /grade` | **Yes** | `{"query": str, "parsed": <from /parse>, "student_answer": {name: number}}` | The grade result |
+| `POST /parse` | **Yes** | `{"query": str}` | `{"gradable": bool, "reason"?, "unknowns", "given", "parsed", "grounding"}` |
+| `POST /grade` | **Yes** | `{"query": str, "parsed": <from /parse>, "student_answer": {name: number}}` | The grade result (now with `grounding`) |
 | `POST /similar` | **Yes, admins only** | *(copy from `server.py`)* | Problems similar to the typed text. The server embeds the text, then calls `match_problems` with the admin's own sign-in |
 
 `session_id` groups usage statistics for one browser tab. It is **not** a student identifier. Keep it a random id.
@@ -105,6 +105,35 @@ Call it after sign-in (and after a page reload with a saved session) to decide w
 Order of checks:
 - `/solve`, `/parse`, `/grade`: **rate limit → token → guest count → work**. A bad token can still get a 429 before a 401.
 - `/similar`: **token → admin → rate limit → embed call**. Admin comes first so a non-admin can never use up the shared limit or trigger an AI call.
+
+### 3.5 Grounding: was each number written in the problem? (added in contract 1.2.0)
+
+The AI reads the numbers out of the problem; the server now checks each one it supplied against the text.
+A value counts as written in the problem only if it matches a number there (within 1%), after the conversion
+its written unit allows (`25 km` → 25000; a bare `5` never stands for 5000). Values the engine adds itself
+(`g`, constants, "a proton", "from rest") and symbols are not checked.
+
+`/solve`, `/parse` and `/grade` all return a new `grounding` field. Nothing else changed shape.
+
+```json
+"grounding": {
+  "a":  {"origin": "model", "status": "grounded", "basis": "source"},
+  "t":  {"origin": "model", "status": "not_grounded", "code": "off_by_power_of_ten"},
+  "v0": {"origin": "named_object", "status": "exempt"}
+}
+```
+
+When a value the formula **uses** is `not_grounded`:
+- `/solve`: the answer is still shown, but under **Needs review** (`verification: "needs_review"`), and
+  `explanation` ends with a reason naming the quantity, e.g. "the value used for t doesn't match any number written in the problem".
+- `/parse`: `gradable: false`, and `reason` names the quantity.
+- `/grade`: `assessment: "not_assessable"`, and `feedback` names the quantity.
+
+A `not_grounded` value that no formula uses is listed in `grounding` but changes nothing.
+The UI needs no change: it already shows `explanation`, `reason` and `feedback`.
+
+`/grade` never reads grounding (or sources) from the browser. It checks `parsed.knowns` against `query` again
+itself, so send the same `query` you sent to `/parse`.
 
 ---
 
@@ -205,7 +234,16 @@ const { data: status } = await supabase.rpc("dashboard_unverified_status");  // 
 Admins can read alerts and acknowledge them (only those two columns). Nobody can create, change or delete them
 from a browser.
 
-### 5.6 Limits
+### 5.6 Weekly digest
+A short summary of last week's numbers, written once a week by `digest.py` (`docs/weekly-digest.md`).
+```ts
+const { data } = await supabase.from("admin_digests")
+  .select("week_start, week_end, summary, source").order("week_start", { ascending: false }).limit(1);
+// summary: plain sentences, then highlight lines starting with "- "; source: "ai" or "plain"
+```
+Admins only; read-only from a browser.
+
+### 5.7 Limits
 - The live site saves nothing until the server's secret key is set on Render.
 - Grade and difficulty have no agreed definitions yet; they're the AI's own judgement.
 - Each solve uses 3 AI calls (read, tag, embed) on the free plan.
@@ -220,10 +258,10 @@ from a browser.
 - [ ] On `503`: show the server's `error` text with a retry button. Don't sign the user out.
 - [ ] After sign-in: call `GET /me` and show admin features only when `role === "admin"`.
 - [ ] Optional: a short note near the problem box: "Don't include personal details."
-- [ ] Known server gap: opening `/login`, `/signup` or `/reset-password` directly on the deployed server returns 404
-      (no fallback to `index.html`). This also breaks email links. Fix belongs in `server.py` / `engine/static_files.py`.
+- [x] Opening `/login`, `/signup` or `/reset-password` directly on the deployed server works (SPA deep links,
+      fixed by the frontend lead; checked on the live site on 8 Dec).
 
-## 6. Admin database functions (browser → Supabase)
+## 7. Admin database functions (browser → Supabase)
 
 Called with `supabase.rpc(name, args)` and the user's own sign-in. Every function first checks
 `is_admin()` and runs with the caller's permissions, so a non-admin gets an error, never empty numbers.
@@ -245,6 +283,6 @@ Dates are `[p_from, p_to)`, default the last 30 days. `created_at` is rounded to
 | `42501` | Not an admin, or not signed in | Show "Admins only" |
 | `22023` | A bad argument (range, dimension, limit) | A bug in the page: show a generic error, log the message |
 
-`dashboard_most_asked_by_meaning` compares every pair of problems, so its time grows with the square
-of the count (about 1.8 s for 1,000). Keep `p_max_rows` at 1000. Supabase stops slow requests after a
-few seconds.
+`dashboard_most_asked_by_meaning` compares the newest `p_max_rows` problems with each other only, so its time
+is capped however many problems exist (load test: 1.6 s at 10,000 problems, 1.8 s at 50,000; see
+`docs/load-test.md`). Keep `p_max_rows` at 1000. Supabase stops requests that run longer than 8 seconds.
