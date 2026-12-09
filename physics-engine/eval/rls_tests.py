@@ -739,6 +739,68 @@ def redaction_end_to_end():
     check("  ...the physics is untouched", "A 2 kg block slides down a 30 degree ramp. How fast is it after 3 m?" in text, True)
 
 
+def digest_tests(alice, admin):
+    """Weekly digest: digest_numbers counts one Monday-to-Sunday week exactly (UTC), with the week
+    before for comparison; only the server key can run it; digests are saved by the script and read
+    by admins only. Rows sit in the fixed weeks of 26 Jan and 2 Feb 2026."""
+    print("\nweekly digest")
+    import os
+    import datetime as dt
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    import digest
+    (a_tok, _), (adm_tok, _) = alice, admin
+    mech, emc = {"topic": "Mechanics", "subtopic": "Dynamics", "tag_source": "llm"}, {"topic": "E&M", "subtopic": "Circuits", "tag_source": "llm"}
+    rows = [({**mech, "verification": "verified", "matched_card": "MECH-DYN-ATWOOD"}, "2026-02-02T10:00:00Z"),
+            ({**mech, "verification": "verified", "matched_card": "MECH-DYN-ATWOOD"}, "2026-02-03T10:00:00Z"),
+            ({**mech, "verification": "unverified"}, "2026-02-04T10:00:00Z"),
+            ({**emc, "verification": "needs_review"}, "2026-02-05T10:00:00Z"),
+            ({"verification": "unverified"}, "2026-02-08T23:00:00Z"),          # Sunday night: still this week
+            ({"verification": "verified"}, "2026-02-09T00:00:00Z"),            # next Monday: not this week
+            ({"verification": "verified"}, "2026-01-30T10:00:00Z"),            # the week before
+            ({"verification": "verified"}, "2026-01-31T10:00:00Z")]
+    for extra, at in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, **extra, "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the digest test rows", st, 201)
+            return
+    try:
+        st, n = call("POST", "/rest/v1/rpc/digest_numbers", body={"p_week_start": "2026-02-02"}, **SERVER)
+        got = {k: n.get(k) for k in ("total", "verified", "needs_review", "unverified", "untagged", "previous_week_total", "alerts")} if st == 200 else (st, n)
+        check("counts one Monday-to-Sunday week exactly, with the week before",
+              got, {"total": 5, "verified": 2, "needs_review": 1, "unverified": 2, "untagged": 1, "previous_week_total": 2, "alerts": 0})
+        check("  ...top topics with their unverified counts",
+              n.get("top_topics") if st == 200 else None,
+              [{"topic": "Mechanics", "count": 3, "unverified": 1}, {"topic": "E&M", "count": 1, "unverified": 0}])
+        check("  ...most-used formula cards", n.get("top_cards") if st == 200 else None, [{"card": "MECH-DYN-ATWOOD", "count": 2}])
+        check("  ...numbers and names only: no problem text anywhere", TEXT_TAG in json.dumps(n), False)
+        st, d = call("POST", "/rest/v1/rpc/digest_numbers", body={"p_week_start": "2026-02-03"}, **SERVER)
+        check("a week must start on a Monday (22023)", (st, code(d)), (400, "22023"))
+        st, d = call("POST", "/rest/v1/rpc/digest_numbers", adm_tok, {"p_week_start": "2026-02-02"})
+        check("an admin can't run it from a browser", st in (401, 403, 404), True)
+
+        def fake_llm(prompt, schema):
+            return json.dumps({"summary": "5 problems were saved, up from 2. 2 were verified.",
+                               "highlights": ["Mechanics had 1 unverified answer"]}), "fake-model"
+
+        store = digest.DigestStore(URL, SECRET)
+        row = digest.build(dt.date(2026, 2, 2), store, fake_llm)
+        store.save(row)
+        store.save(row)                                               # running twice replaces, never duplicates
+        st, d = call("GET", "/rest/v1/admin_digests?week_start=eq.2026-02-02&select=week_end,source,model,summary,numbers", adm_tok)
+        check("script saves the digest; admin reads it (once, even after two runs)",
+              (st, [(r["week_end"], r["source"], r["model"], r["numbers"]["total"]) for r in d] if st == 200 else d),
+              (200, [("2026-02-09", "ai", "fake-model", 5)]))
+        st, d = call("GET", "/rest/v1/admin_digests?select=week_start", a_tok)
+        check("normal user can't read digests (0 rows)", (st, len(d) if st == 200 else d), (200, 0))
+        st, _ = call("GET", "/rest/v1/admin_digests?select=week_start")
+        check("signed out can't read digests", st in (401, 403), True)
+        st, d = call("POST", "/rest/v1/admin_digests", adm_tok, {"week_start": "2026-02-16", "week_end": "2026-02-23",
+                                                                "numbers": {}, "summary": "x", "source": "plain"})
+        check("admin can't write a digest from a browser (42501)", (st, code(d)), (403, "42501"))
+    finally:
+        sql("delete from public.admin_digests where week_start = '2026-02-02'")
+
+
 def privilege_tests():
     """Least privilege (security review): browser roles hold only what the app uses. Checked in
     the catalog, because some privileges (TRUNCATE) can't even be attempted through the API."""
@@ -747,13 +809,13 @@ def privilege_tests():
     def has(role, table, priv):
         return sql(f"select has_table_privilege('{role}', 'public.{table}', '{priv}')") == "t"
 
-    tables = ["profiles", "topics", "problems_log", "admin_alerts", "guest_usage", "guest_daily_usage"]
+    tables = ["profiles", "topics", "problems_log", "admin_alerts", "admin_digests", "guest_usage", "guest_daily_usage"]
     check("signed-out visitors hold no privilege on any app table",
           [t for t in tables for pr in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE") if has("anon", t, pr)], [])
     check("signed-in users can never DELETE or TRUNCATE app tables",
           [t for t in tables for pr in ("DELETE", "TRUNCATE") if has("authenticated", t, pr)], [])
-    check("signed-in users read only profiles, topics, problems_log, admin_alerts",
-          sorted(t for t in tables if has("authenticated", t, "SELECT")), ["admin_alerts", "problems_log", "profiles", "topics"])
+    check("signed-in users read only profiles, topics, problems_log, admin_alerts, admin_digests",
+          sorted(t for t in tables if has("authenticated", t, "SELECT")), ["admin_alerts", "admin_digests", "problems_log", "profiles", "topics"])
     check("trigger functions can't be executed by browser roles",
           sql("select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated']) r, "
               "unnest(array['public.handle_new_user()','public.problems_log_stamp_admin_edit()']::regprocedure[]) f"), "f")
@@ -889,6 +951,7 @@ if __name__ == "__main__":
         alert_tests(alice, admin)
         retention_tests(alice, admin)
         redaction_end_to_end()
+        digest_tests(alice, admin)
         privilege_tests()
         role_tests(alice, bob, admin)
         guest_tests(alice)

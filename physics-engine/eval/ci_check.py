@@ -1114,6 +1114,69 @@ def problem_logging_rules():
     return True, ("stored cleaned + untagged, then tagged; model down -> untagged; worker survives errors; "
                   "full queue drops; slow AI never costs a saved record; /solve never waits")
 
+def weekly_digest_rules():
+    """Weekly digest: last full week picked right; plain summary from numbers alone; the AI sees
+    numbers only (never problem text); any AI failure, bad shape or invented number falls back to
+    the plain summary; an empty week makes no AI call."""
+    import datetime as dt
+    import json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import digest
+    from classifier import ClassifyError
+
+    n = {"week_start": "2026-11-30", "week_end": "2026-12-07", "total": 40, "verified": 30, "needs_review": 4,
+         "unverified": 6, "untagged": 2, "previous_week_total": 25, "alerts": 1,
+         "top_topics": [{"topic": "Mechanics", "count": 22, "unverified": 5}], "top_cards": [{"card": "MECH-DYN-ATWOOD", "count": 7}]}
+
+    class Store:
+        def __init__(self, numbers):
+            self.n = numbers
+
+        def numbers(self, week):
+            return self.n
+
+    seen = []
+
+    def llm_with(reply):
+        def llm(prompt, schema):
+            seen.append(prompt)
+            if isinstance(reply, Exception):
+                raise reply
+            return json.dumps(reply) if isinstance(reply, dict) else reply, "m1"
+        return llm
+
+    good = {"summary": "40 problems were saved, up from 25. 30 were verified (75%).",
+            "highlights": ["Mechanics had 5 unverified answers", "1 alert was raised"]}
+    wk = dt.date(2026, 11, 30)
+    cases = {}
+    cases["last full week from Wed 9 Dec is Mon 30 Nov"] = (digest.last_full_week(dt.date(2026, 12, 9)), wk)
+    cases["last full week from Mon 7 Dec is Mon 30 Nov"] = (digest.last_full_week(dt.date(2026, 12, 7)), wk)
+    cases["plain summary states the key numbers"] = (
+        all(x in digest.plain_summary(n) for x in ("40 problems", "up 15", "30 were verified (75%)", "Mechanics (22)", "1 unverified-spike")), True)
+    r = digest.build(wk, Store(n), llm_with(good))
+    cases["AI reply used when it only states real numbers"] = ((r["source"], r["model"], r["summary"].startswith("40 problems")), ("ai", "m1", True))
+    cases["the AI is sent numbers only (no problem text field)"] = (
+        ("problem_text" not in seen[-1], json.dumps(n, sort_keys=True) in seen[-1]), (True, True))
+    for label, reply in [("AI down -> plain", ClassifyError("all models failed: 429")),
+                         ("not JSON -> plain", "Sure! Here is your summary"),
+                         ("empty summary -> plain", {"summary": " ", "highlights": []}),
+                         ("invented number -> plain", {"summary": "40 problems, 12 more than usual.", "highlights": []})]:
+        r = digest.build(wk, Store(n), llm_with(reply))
+        cases[label] = ((r["source"], r["summary"] == digest.plain_summary(n)), ("plain", True))
+    before = len(seen)
+    empty = dict(n, total=0, verified=0, needs_review=0, unverified=0, untagged=0, alerts=0, top_topics=[], top_cards=[])
+    r = digest.build(wk, Store(empty), llm_with(good))
+    cases["empty week: no AI call, says so"] = ((len(seen) - before, r["source"], r["summary"]),
+                                                (0, "plain", "No problems were saved in the week of 2026-11-30."))
+    r = digest.build(wk, Store(n), llm_with(good), use_ai=False)
+    cases["--plain makes no AI call"] = ((len(seen) - before, r["source"]), (0, "plain"))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, "last full week; plain summary; AI sees numbers only; AI failure, bad shape or invented number -> plain"
+
+
 def spa_deep_links():
     """Page routes (/login, /reset-password, /app/history/42) must get index.html so React
     Router can show them on refresh or from an email link. A missing file must still 404,
@@ -1398,6 +1461,7 @@ if __name__ == "__main__":
     check("similar search", similar_search_rules)
     check("similar route order", similar_route_order)
     check("server hardening", server_hardening)
+    check("weekly digest", weekly_digest_rules)
     print("\nFrontend serving invariants")
     check("SPA deep links", spa_deep_links)
     check("static compression, caching, HEAD", static_serving_rules)
