@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
     HydrateFallback: PageLoading,
     children: [
       { path: "/", element: <LandingPage /> },
+      { path: "/help", lazy: lazyPage(() => import("./pages/HelpPage.tsx")) },
       {
         // Every page below needs a sign-in: one RequireAuth for all of them.
         element: (

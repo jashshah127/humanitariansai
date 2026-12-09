@@ -126,6 +126,7 @@ export default function LandingPage() {
           {PRODUCT}
         </Link>
         <nav aria-label="Account" className={styles.nav}>
+          <Link to="/help">Help</Link>
           {signedIn ? <Link to="/app">Open the app</Link> : <Link to="/login">Sign in</Link>}
         </nav>
       </header>

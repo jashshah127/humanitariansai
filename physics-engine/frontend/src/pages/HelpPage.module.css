@@ -1,0 +1,123 @@
+/* Help and FAQ page. Tokens only; same top bar as the landing page, reading width for text. */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+.wordmark {
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+  text-decoration: none;
+}
+.nav a {
+  font-weight: var(--weight-medium);
+  color: var(--color-brand);
+}
+.wordmark:focus-visible,
+.nav a:focus-visible,
+.contents a:focus-visible {
+  outline: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+.title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.lead {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-lg);
+  color: var(--color-text-muted);
+}
+
+.contents ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0 0 var(--space-8);
+  padding: 0;
+  list-style: none;
+}
+.contents a {
+  color: var(--color-brand);
+}
+
+.group {
+  padding: var(--space-8) 0 0;
+  border-top: 1px solid var(--color-border-subtle);
+  margin-top: var(--space-8);
+  /* Keeps the heading clear of the top edge after a contents-link jump. */
+  scroll-margin-top: var(--space-6);
+}
+.groupTitle {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+
+.item + .item {
+  margin-top: var(--space-6);
+}
+.question {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.answer {
+  color: var(--color-text);
+}
+.answer p,
+.answer ul,
+.answer ol {
+  margin: 0;
+}
+/* :not() lifts this above `.answer p` above, so the gap between paragraphs isn't reset to 0. */
+.answer > :not(:first-child) {
+  margin-top: var(--space-2);
+}
+.answer ul,
+.answer ol {
+  padding-left: var(--space-6);
+}
+.answer li + li {
+  margin-top: var(--space-1);
+}
+.answer a {
+  color: var(--color-brand);
+}
+
+@media (max-width: 32rem) {
+  .top {
+    padding: var(--space-4);
+  }
+  .main {
+    padding: var(--space-6) var(--space-4) var(--space-8);
+  }
+}
