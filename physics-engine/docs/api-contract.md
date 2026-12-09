@@ -65,7 +65,7 @@ origin that carries `Authorization` will fail. This works because:
 
 | Method + path | Token | Body | Returns |
 |---|---|---|---|
-| `GET /health` | No | — | `{"status": "ok", ...}` |
+| `GET /health` | No | — | `{"status": "ok", "commit": "<deployed git SHA, or null locally>", ...}` |
 | `GET /cards` | No | — | The formula cards (`id`, `name`, `topic`, `subtopic`, `solves_for`, `applies_when`) |
 | `GET /stats` | No | — | Route split and latency summary |
 | `GET /me` | **Yes** | — | Who is calling and their role (below) |

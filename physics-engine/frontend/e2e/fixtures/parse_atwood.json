@@ -1,0 +1,46 @@
+{
+  "given": [
+    {
+      "added": false,
+      "name": "m1",
+      "unit": "kg",
+      "value": 4
+    },
+    {
+      "added": false,
+      "name": "m2",
+      "unit": "kg",
+      "value": 6
+    },
+    {
+      "added": true,
+      "name": "g",
+      "unit": "m/s^2",
+      "value": 9.8
+    }
+  ],
+  "gradable": true,
+  "parsed": {
+    "knowns": {
+      "G": 6.6743e-11,
+      "g": 9.8,
+      "m1": 4,
+      "m2": 6
+    },
+    "topic_hint": "Mechanics",
+    "unknowns": ["a", "T"]
+  },
+  "reason": null,
+  "unknowns": [
+    {
+      "label": "linear acceleration",
+      "name": "a",
+      "unit": "m/s^2"
+    },
+    {
+      "label": "tension in the string",
+      "name": "T",
+      "unit": "N"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "accelerates uniformly at 2.5 m/s^2 for 12 s": {
+    "topic_hint": "Mechanics",
+    "knowns": {
+      "v0": { "value": 0, "source": "starts from rest" },
+      "a": { "value": 2.5, "source": "2.5 m/s^2" },
+      "t": { "value": 12, "source": "for 12 s" }
+    },
+    "unknowns": ["v", "s"],
+    "notes": ""
+  },
+  "connected by a string over a frictionless pulley": {
+    "topic_hint": "Mechanics",
+    "knowns": {
+      "m1": { "value": 4, "source": "4 kg" },
+      "m2": { "value": 6, "source": "6 kg" }
+    },
+    "unknowns": ["a", "T"],
+    "notes": ""
+  },
+  "latent heat of the ice cube": {
+    "topic_hint": "Thermodynamics",
+    "knowns": { "m": { "value": 0.2, "source": "0.2 kg" } },
+    "unknowns": ["Q"],
+    "notes": ""
+  }
+}

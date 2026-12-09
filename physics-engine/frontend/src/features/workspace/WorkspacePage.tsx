@@ -36,6 +36,7 @@ export default function WorkspacePage() {
   const navigate = useNavigate();
   const [result, setResult] = useState<SolveResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   // Guests only: what the server said is left after the last problem. null until then.
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
   const guestOut = isGuest && (guestRemaining === 0 || error?.kind === "guest");
@@ -200,13 +201,17 @@ export default function WorkspacePage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              // Leave /app first: once the session ends, /app would send us to the sign-in page.
+            disabled={signingOut}
+            aria-busy={signingOut}
+            onClick={async () => {
+              // Finish signing out BEFORE leaving the page: leaving first can cancel the
+              // sign-out request, and then the saved session signs the user back in.
+              setSigningOut(true);
+              await signOut();
               navigate("/", { replace: true });
-              void signOut();
             }}
           >
-            Sign out
+            {signingOut ? "Signing out…" : "Sign out"}
           </Button>
         </div>
         <h1 className={styles.title}>Physics Engine</h1>

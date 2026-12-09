@@ -1,0 +1,28 @@
+{
+  "assessment": "wrong_value",
+  "badge": "Verified - graded against a symbolically checked answer",
+  "confidence": "high",
+  "divergence": null,
+  "feedback": "Not correct. Your value for a doesn't match the verified answer. Worth checking: Inconsistent sign convention across the two masses' equations.",
+  "misconception": null,
+  "missing": [],
+  "per_quantity": {
+    "T": {
+      "correct": true,
+      "reference": 47.040000000000006,
+      "submitted": 47.040000000000006
+    },
+    "a": {
+      "correct": false,
+      "reference": 1.9600000000000002,
+      "submitted": 2.9400000000000004
+    }
+  },
+  "reference_answer": {
+    "T": 47.040000000000006,
+    "a": 1.9600000000000002
+  },
+  "reference_formula": "Atwood machine",
+  "relationship_latex": "a = \\frac{g \\left(- m_{1} + m_{2}\\right)}{m_{1} + m_{2}}",
+  "verification": "verified"
+}
