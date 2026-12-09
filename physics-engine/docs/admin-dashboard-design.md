@@ -2,7 +2,7 @@
 
 What the admin dashboard shows, where each number comes from, and who builds what.
 
-**Status (2026-11-30):** proposal, to agree with the frontend before building. Plan of action weeks 5–7.
+**Status (2026-12-07):** agreed and built. The backend functions are live; the frontend owner built the dashboard page (PR #16). Plan of action weeks 5–7.
 
 ---
 
@@ -66,6 +66,8 @@ same kind of problem, appearing most often**:
 | `dashboard_most_asked(from, to, limit)` | Top problems by formula card (v1) | Section 2 |
 | `dashboard_most_asked_by_meaning(from, to, limit, min_similarity, max_rows)` | Top groups of near-duplicate problems (v2): each problem in one group, one example per group | Section 2 |
 | `dashboard_trend(bucket, from, to)` | Counts per day or week, split by badge | Section 5 |
+| `dashboard_export(from, to)` | Every number above as one table; CSV with `Accept: text/csv` | Section 6 |
+| `admin_alerts` + hourly `check_unverified_spike()`; `dashboard_unverified_status()` | Unverified-spike alerts (24 h vs 14 days, +20 points, at least 10 problems) | Section 7 |
 
 Rules for all of them: admins only; return counts, never problem text (the history page is where text is read);
 validated inputs (a fixed list of dimensions and buckets); tests through the real API as admin, user and signed-out
@@ -76,11 +78,10 @@ visitor, like `eval/rls_tests.py`.
 | Part | Proposed owner |
 |---|---|
 | Database functions, tests, embeddings, similar-problem search and its API | Shailly (backend) |
-| Dashboard page in the app (layout, charts, links into the history page) | **To agree.** Proposal: Shailly builds it with the existing design system and components; the frontend owner reviews. Alternative: the frontend owner builds it on top of the functions |
+| Dashboard page in the app (layout, charts, links into the history page) | **Frontend owner (agreed 2 Dec: all UI is the frontend's).** Built in PR #16 |
 | History page | Frontend (done) |
 
-A chart library is needed; none is in the frontend yet. The choice is the frontend owner's call, since it affects
-bundle size and the design system.
+Charts use Chart.js, chosen by the frontend owner.
 
 ## 7. Limits to know
 
@@ -92,8 +93,6 @@ bundle size and the design system.
   never silently dropped.
 - **Names may remain** in problem text; the dashboard never shows text, but the history page does.
 
-## 8. To agree before building
+## 8. Agreed
 
-1. The split in §1 and the owner of the dashboard page (§6).
-2. The sections and their order in §3.
-3. The chart library.
+All three points are settled: the split in §1, the sections in §3, and the frontend owning the dashboard page and chart library.

@@ -359,8 +359,35 @@ def dashboard_tests(alice, admin):
     check("backwards date range is rejected (22023)", (st, code(d)), (400, "22023"))
     st, d = rpc("dashboard_most_asked", {**day, "p_limit": 0})
     check("limit outside 1-100 is rejected (22023)", (st, code(d)), (400, "22023"))
+    st, d = rpc("dashboard_export", day)
+    got = {(r["section"], r["value"]): (r["total"], r["verified"], r["needs_review"], r["unverified"])
+           for r in d} if st == 200 else d
+    check("export: headline rows, each split by badge",
+          {k: v for k, v in got.items() if k[0] == "summary"} if st == 200 else got,
+          {("summary", "all problems"): (6, 3, 1, 2), ("summary", "tagged"): (5, 3, 1, 1),
+           ("summary", "untagged"): (1, 0, 0, 1), ("summary", "awaiting review"): (1, 0, 0, 1),
+           ("summary", "not embedded"): (6, 3, 1, 2)})
+    check("export: topic rows match the topic breakdown",
+          {k[1]: v for k, v in got.items() if k[0] == "topic"} if st == 200 else got,
+          {"Mechanics": (3, 2, 1, 0), "E&M": (1, 1, 0, 0), "Other": (1, 0, 0, 1), "untagged": (1, 0, 0, 1)})
+    check("export: also subtopic, grade and difficulty sections",
+          sorted({k[0] for k in got}) if st == 200 else got, ["difficulty", "grade_level", "subtopic", "summary", "topic"])
+    req = urllib.request.Request(URL + "/rest/v1/rpc/dashboard_export", method="POST", data=json.dumps(day).encode(),
+                                 headers={"apikey": PUBLISHABLE, "Authorization": f"Bearer {adm_tok}",
+                                          "Content-Type": "application/json", "Accept": "text/csv"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        ctype, lines = r.headers.get("Content-Type", ""), r.read().decode().splitlines()
+    import csv                         # read it as a spreadsheet would (values with spaces are quoted)
+    table = list(csv.reader(lines))
+    check("export as a CSV file: header row, then one line per number",
+          (ctype.startswith("text/csv"), table[0], table[1]),
+          (True, ["section", "value", "total", "verified", "needs_review", "unverified"],
+           ["summary", "all problems", "6", "3", "1", "2"]))
+    check("  ...no problem text anywhere in the file", any(TEXT_TAG in line for line in lines), False)
     st, d = rpc("dashboard_summary", day, a_tok)
     check("normal user is refused (42501)", (st, code(d)), (403, "42501"))
+    st, d = rpc("dashboard_export", day, a_tok)
+    check("normal user cannot export (42501)", (st, code(d)), (403, "42501"))
     st, d = rpc("dashboard_breakdown", {**day, "p_dimension": "topic"}, None)
     check("signed-out visitor is refused", st in (401, 403), True)
 
@@ -532,6 +559,103 @@ def most_asked_by_meaning_tests(alice, admin):
     check("normal user is refused (42501)", groups({}, a_tok), (403, "42501"))
 
 
+def trend_tests(alice, admin):
+    """dashboard_trend: one row per day or week, split by badge, empty periods included as zeros,
+    weeks starting Monday; inputs validated; admins only. Rows sit on fixed past days in March."""
+    print("\nproblems over time (trend)")
+    (a_tok, _), (adm_tok, _) = alice, admin
+    rows = [("verified", "2026-03-02T10:00:00Z"), ("verified", "2026-03-02T15:00:00Z"),
+            ("unverified", "2026-03-02T16:00:00Z"),                          # Mon 2 Mar
+            ("needs_review", "2026-03-04T09:00:00Z"),                        # Wed 4 Mar (Tue 3 is empty)
+            ("verified", "2026-03-09T11:00:00Z")]                            # Mon 9 Mar: next week
+    for v, at in rows:
+        st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "verification": v, "created_at": at}, **SERVER)
+        if st != 201:
+            check("server writes the trend test rows", st, 201)
+            return
+
+    def trend(body, tok=adm_tok):
+        st, d = call("POST", "/rest/v1/rpc/dashboard_trend", tok, body)
+        return st, ([(r["period_start"][:10], r["total"], r["verified"], r["needs_review"], r["unverified"])
+                     for r in d] if st == 200 else code(d))
+
+    check("by day: every day in range, the empty day as zeros",
+          trend({"p_bucket": "day", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-05T00:00:00Z"}),
+          (200, [("2026-03-02", 3, 2, 0, 1), ("2026-03-03", 0, 0, 0, 0), ("2026-03-04", 1, 0, 1, 0)]))
+    check("by week: weeks start Monday",
+          trend({"p_bucket": "week", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-16T00:00:00Z"}),
+          (200, [("2026-03-02", 4, 2, 1, 1), ("2026-03-09", 1, 1, 0, 0)]))
+    check("unknown bucket is refused (22023)",
+          trend({"p_bucket": "hour", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-03T00:00:00Z"}), (400, "22023"))
+    check("range over 400 days is refused (22023)",
+          trend({"p_bucket": "day", "p_from": "2025-01-01T00:00:00Z", "p_to": "2026-03-03T00:00:00Z"}), (400, "22023"))
+    check("normal user is refused (42501)",
+          trend({"p_bucket": "day", "p_from": "2026-03-02T00:00:00Z", "p_to": "2026-03-03T00:00:00Z"}, a_tok),
+          (403, "42501"))
+
+
+def alert_tests(alice, admin):
+    """Unverified-spike alert: fires on a real jump, stays quiet on a small day or with no history,
+    raises one alert per spike, and admins can read and acknowledge (only) the alert. The hourly
+    check is run directly, as the scheduler would, with a fixed 'now' on past dates."""
+    print("\nunverified-spike alert")
+    (a_tok, _), (adm_tok, _) = alice, admin
+
+    def put(count, unverified, start, step_hours=1):
+        import datetime
+        t = datetime.datetime.fromisoformat(start.replace("Z", "+00:00"))
+        for i in range(count):
+            at = (t + datetime.timedelta(hours=i * step_hours)).strftime("%Y-%m-%dT%H:00:00Z")
+            v = "unverified" if i < unverified else "verified"
+            st, _ = call("POST", "/rest/v1/problems_log", body={**LOG_ROW, "verification": v, "created_at": at}, **SERVER)
+            if st != 201:
+                return False
+        return True
+
+    ok = (put(20, 2, "2026-04-02T10:00:00Z", 12)          # baseline: 10% unverified over two weeks
+          and put(10, 5, "2026-04-15T00:00:00Z")           # last 24 h: 50% unverified -> spike
+          and put(20, 0, "2026-05-02T10:00:00Z", 12)       # May baseline: 0%
+          and put(3, 3, "2026-05-15T05:00:00Z")            # May: only 3 problems -> too few
+          and put(10, 10, "2026-06-15T00:00:00Z"))         # June: bad day but no history
+    if not ok:
+        check("server writes the alert test rows", ok, True)
+        return
+
+    def run_check(at):
+        return sql(f"select public.check_unverified_spike('{at}')")
+
+    check("real jump (10% -> 50%) raises an alert", run_check("2026-04-15T12:00:00Z"), "t")
+    check("  ...run again: no second alert for the same spike", run_check("2026-04-15T12:00:00Z"), "f")
+    check("quiet day (3 problems) raises nothing", run_check("2026-05-15T12:00:00Z"), "f")
+    check("no history to compare with raises nothing", run_check("2026-06-15T12:00:00Z"), "f")
+
+    st, d = call("GET", "/rest/v1/admin_alerts?select=*&window_end=eq.2026-04-15T12:00:00%2B00:00", adm_tok)
+    a = d[0] if st == 200 and len(d) == 1 else {}
+    check("admin sees exactly one alert with the right numbers",
+          (st, len(d) if st == 200 else d, a.get("recent_total"), a.get("recent_unverified"), a.get("baseline_total")),
+          (200, 1, 10, 5, 20))
+    check("  ...message states the jump", ("50%" in a.get("message", ""), "10%" in a.get("message", "")), (True, True))
+    st, d = call("GET", "/rest/v1/admin_alerts?select=id", a_tok)
+    check("normal user sees no alerts", (st, len(d) if st == 200 else d), (200, 0))
+    st, _ = call("GET", "/rest/v1/admin_alerts?select=id")
+    check("signed-out visitor is refused", st, 401)
+    row = f"/rest/v1/admin_alerts?id=eq.{a.get('id')}"
+    st, d = call("PATCH", row, adm_tok, {"acknowledged_at": "2026-04-15T13:00:00Z"}, prefer="return=representation")
+    check("admin acknowledges the alert", (st, len(d) if st == 200 else d), (200, 1))
+    st, d = call("PATCH", row, adm_tok, {"recent_share": 0.0})
+    check("admin cannot change the alert's numbers (42501)", (st, code(d)), (403, "42501"))
+    st, d = call("DELETE", row, adm_tok)
+    check("admin cannot delete alerts (42501)", (st, code(d)), (403, "42501"))
+    st, d = call("POST", "/rest/v1/rpc/check_unverified_spike", adm_tok, {})
+    check("nobody can run the check from a browser", st in (401, 403, 404), True)
+    st, d = call("POST", "/rest/v1/rpc/dashboard_unverified_status", adm_tok, {})
+    check("admin reads the current numbers", (st, sorted(d[0]) if st == 200 and d else d),
+          (200, sorted(["window_start", "window_end", "recent_total", "recent_unverified", "recent_share",
+                        "baseline_total", "baseline_share", "is_spike"])))
+    st, d = call("POST", "/rest/v1/rpc/dashboard_unverified_status", a_tok, {})
+    check("normal user cannot read them (42501)", (st, code(d)), (403, "42501"))
+
+
 def role_tests(alice, bob, admin):
     print("\nset_user_role / admin_list_users")
     (a_tok, a_id), (b_tok, b_id), (adm_tok, adm_id) = alice, bob, admin
@@ -654,6 +778,8 @@ if __name__ == "__main__":
         backfill_tests()
         similar_tests(alice, admin)
         most_asked_by_meaning_tests(alice, admin)
+        trend_tests(alice, admin)
+        alert_tests(alice, admin)
         role_tests(alice, bob, admin)
         guest_tests(alice)
     finally:
@@ -664,6 +790,7 @@ if __name__ == "__main__":
             sql(f"update public.guest_daily_usage set used = greatest(used - {GUEST_DAILY_ADDED[0]}, 0) "
                 "where day = (now() at time zone 'utc')::date")          # give back today's total
         sql(f"delete from public.problems_log where problem_text like '{TEXT_TAG}%'")
+        sql("delete from public.admin_alerts where window_end < '2026-07-01'")      # alert tests use Apr-Jun
         sql(f"delete from auth.users where email like 'rlstest-%-{RUN}@test.dev'")    # cascades to profiles
         print("\ncleaned up this run's users and rows")
 

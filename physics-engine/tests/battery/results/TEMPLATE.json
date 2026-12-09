@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "test_version": "2026-12-08.1",
+  "run_date": "YYYY-MM-DD",
+  "app": "https://physics-engine-hr0x.onrender.com/app",
+  "app_build": "commit SHA of the deployed app (from /health once it reports it), or 'unknown'",
+  "method": "manual | agent | playwright",
+  "runner": "who or what ran it, e.g. 'Atharva' or 'Claude in Chrome'",
+  "browser": "e.g. Chrome 143 on Windows 11",
+  "account": "user | admin | guest",
+  "counts": { "pass": 0, "fail": 0, "error": 0, "blocked": 0, "not_run": 0 },
+  "results": [
+    {
+      "case_id": "P001",
+      "status": "pass",
+      "observed": {
+        "badge": "Verified",
+        "values": { "v": "30 m/s", "s": "180 m" }
+      },
+      "evidence": "screenshots/2026-12-08/P001.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V002",
+      "status": "fail",
+      "observed": "Counter read '1 characters over the limit'; Solve was disabled.",
+      "evidence": "screenshots/2026-12-08/V002.png",
+      "notes": "Wording bug in ProblemInput.tsx."
+    },
+    {
+      "case_id": "F001",
+      "status": "not_run",
+      "observed": null,
+      "evidence": null,
+      "notes": "Mocked case; covered by the Playwright suite instead."
+    }
+  ],
+  "status_meanings": {
+    "pass": "The observed result matches the case's pass_if.",
+    "fail": "The app gave a result, and it doesn't match pass_if (wrong value, wrong message, lost work).",
+    "error": "The app couldn't complete the step at all (crash, 'The engine couldn't finish this problem').",
+    "blocked": "The case couldn't be run for a reason outside the app (no admin account, reduced-motion setting, needs_decision not settled).",
+    "not_run": "Not attempted in this run."
+  }
+}

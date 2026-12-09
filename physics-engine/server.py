@@ -56,7 +56,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
 
 # engine/ imports -- must come AFTER the sys.path insert above.
-from parse import GeminiLLM, ClaudeLLM, OllamaLLM, FallbackLLM, parse_problem
+from parse import GeminiLLM, ClaudeLLM, OllamaLLM, FallbackLLM, StubLLM, parse_problem
 from physics_mode import PhysicsEngineMode, grounding_blockers
 from pipeline import solve_physics_problem
 from grade_mode import grade, GradeResult, Assessment
@@ -102,10 +102,26 @@ _problem_log = (problem_log.ProblemLogger(problem_log.SupabaseLogStore(), llm=_t
 API_GET = ("/health", "/cards", "/stats")
 
 
+# E2E TEST MODE -- never on in production.
+# E2E_FAKE_PARSE=<path to a canned-parses JSON file> swaps the LLM parse for parse.StubLLM,
+# so Playwright can drive the real server with no API key and no quota. Only parsing is
+# faked: solving, verification, guest limits and the problem log all run for real.
+# Render sets RENDER=true on every deploy, so the server refuses to start there.
+_FAKE_PARSE_PATH = os.environ.get("E2E_FAKE_PARSE")
+if _FAKE_PARSE_PATH and os.environ.get("RENDER"):
+    raise SystemExit("E2E_FAKE_PARSE is set on Render. Refusing to start: it fakes every parse.")
+_fake_parses = None
+if _FAKE_PARSE_PATH:
+    with open(_FAKE_PARSE_PATH, encoding="utf-8") as _f:
+        _fake_parses = json.load(_f)
+
+
 def _llm():
     """Use every provider that has a key, in order: Gemini, then Claude.
     Falls back to the next one if a call fails. Ollama only if no keys are set.
     GEMINI_PARSE_MODEL overrides the Gemini model (e.g. when the default's quota is used up)."""
+    if _fake_parses is not None:      # E2E test mode (see _FAKE_PARSE_PATH above)
+        return StubLLM(_fake_parses)
     chain = []
     if os.environ.get("GEMINI_API_KEY"):
         model = os.environ.get("GEMINI_PARSE_MODEL")
@@ -118,8 +134,11 @@ def _llm():
 
 
 def api_health():
+    # commit: the deployed git SHA. Render sets RENDER_GIT_COMMIT on every deploy, so test
+    # runs can record exactly which build they tested. None when running locally.
     return {"status": "ok", "cards": len(ALL_CARDS), "provider": type(_llm()).__name__,
-            "frontend": "react" if static_files.built() else "inline"}
+            "frontend": "react" if static_files.built() else "inline",
+            "commit": os.environ.get("RENDER_GIT_COMMIT") or None}
 
 
 def api_cards():
@@ -156,6 +175,8 @@ def _rate_limited(handler):
     """Checks the global Gemini quota limiter. Returns True on success; sends a
     429 with Retry-After and returns False on failure. Runs AFTER auth (see do_POST),
     so a request with a bad or missing token never spends limiter budget."""
+    if _fake_parses is not None:      # E2E test mode: no model quota to protect
+        return True
     ok, wait = _gemini_limiter.allow()
     if not ok:
         handler.send_response(429)
@@ -688,6 +709,8 @@ def main():
     provider = type(_llm()).__name__
     ui = "React build (frontend/dist)" if static_files.built() else "inline fallback (no frontend/dist)"
     print(f"Physics Engine  |  {len(ALL_CARDS)} formula cards  |  parser: {provider}  |  UI: {ui}")
+    if _fake_parses is not None:
+        print(f"E2E TEST MODE: parses are canned ({_FAKE_PARSE_PATH}). Rate limit is off.")
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")):
         print("WARNING: no API key set. Parsing will fail unless Ollama is running.")
         print("         Free key: https://aistudio.google.com/apikey")
