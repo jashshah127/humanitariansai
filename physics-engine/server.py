@@ -57,9 +57,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eng
 
 # engine/ imports -- must come AFTER the sys.path insert above.
 from parse import GeminiLLM, ClaudeLLM, OllamaLLM, FallbackLLM, StubLLM, parse_problem
-from physics_mode import PhysicsEngineMode
+from physics_mode import PhysicsEngineMode, grounding_blockers
 from pipeline import solve_physics_problem
-from grade_mode import grade
+from grade_mode import grade, GradeResult, Assessment
+from grounding import check_grounding, engine_provenance, reason_text
 from variable_glossary import GLOSSARY
 from event_log import EventLog
 from formula_kb import ALL_CARDS
@@ -315,7 +316,13 @@ _NOT_GRADABLE = {
     "symbolic": "This problem is written with symbols, not numbers, so its answer is a "
                 "formula. Only numeric answers can be graded for now.",
     "no_unknowns": "The engine couldn't tell what this problem asks you to find.",
+    # Filled in with grounding.reason_text(), which names the quantity.
+    "ungrounded": "The engine won't grade this problem because {reason}.",
 }
+
+
+def _ungrounded_reason(names):
+    return _NOT_GRADABLE["ungrounded"].format(reason=reason_text(names))
 
 
 # Units for the constants the parser injects (they are not in GLOSSARY).
@@ -352,10 +359,11 @@ def api_parse(body):
     parsed = parse_problem(query, _llm())
     solution = solve_physics_problem("web", query, parsed["knowns"], parsed["unknowns"],
                                      topic_hint=parsed.get("topic_hint"))
+    grounding = parsed.get("grounding") or {}
 
-    def no(reason):
-        return {"gradable": False, "reason": _NOT_GRADABLE[reason],
-                "unknowns": [], "given": [], "parsed": None}
+    def no(reason, text=None):
+        return {"gradable": False, "reason": text or _NOT_GRADABLE[reason],
+                "unknowns": [], "given": [], "parsed": None, "grounding": grounding}
 
     if solution["route"] == "ambiguous_multiple_deterministic_paths":
         return no("ambiguous")
@@ -367,6 +375,11 @@ def api_parse(body):
         # The parse found quantities it could not place, so the engine's answer may be for
         # a different problem; grading a student against it could mark them wrong unfairly.
         return no("unverified")
+    blockers = grounding_blockers(solution, grounding)
+    if blockers:
+        # A value the card uses isn't written in the problem (V-05): the reference may be
+        # for different numbers, so grading against it could mark the student wrong.
+        return no("ungrounded", _ungrounded_reason(blockers))
     if not all(_is_number(v) for v in parsed["knowns"].values()):
         return no("symbolic")
 
@@ -389,6 +402,7 @@ def api_parse(body):
                   if k not in injected or k in card.required_knowns],
         "parsed": {"knowns": parsed["knowns"], "unknowns": asked,
                    "topic_hint": parsed.get("topic_hint")},
+        "grounding": grounding,
     }
 
 
@@ -424,13 +438,41 @@ def api_grade(body):
 
     Trust note: `parsed` comes from the browser, so a student could edit the knowns and
     be graded against a different problem. Harmless while nothing is stored; must be
-    revisited (e.g. sign the parse) before grades are saved anywhere (Q6)."""
+    revisited (e.g. sign the parse) before grades are saved anywhere (Q6).
+
+    Grounding (V-05) is checked either way, before grading. Without `parsed`, it is the
+    same check /parse runs. With `parsed`, the source phrases are not there (and could not
+    be trusted if they were), and _read_grade_body keeps only knowns, unknowns and
+    topic_hint, so nothing the browser says about grounding or provenance is used:
+    provenance is worked out again here from the text, and every model value is checked
+    against the whole text. That never refuses what /parse accepted, but it can accept a
+    value that matches a different number in the text (m1 and m2 swapped); only a signed
+    parse would close that."""
     parsed, answer = _read_grade_body(body)
     query = body.get("query", "")
     if parsed is None:
         parsed = parse_problem(query, _llm())
-    r = grade("web", query, parsed["knowns"], parsed["unknowns"],
-              answer, None, parsed.get("topic_hint"))
+        grounding = parsed.get("grounding") or {}
+    else:
+        grounding = check_grounding(query, parsed["knowns"], None,
+                                    engine_provenance(query, parsed["knowns"]))
+    # Which card(s) the reference would come from, to scope the check to the knowns they
+    # use. grade() solves again itself; the card's symbolic solve is cached, so this is cheap.
+    # If the solver can't handle this input, skip the check and let grade() meet the same
+    # input: it then fails (or answers) exactly as /grade did before grounding existed.
+    try:
+        solution = solve_physics_problem("web", query, parsed["knowns"], parsed["unknowns"],
+                                         topic_hint=parsed.get("topic_hint"))
+    except Exception:  # noqa: BLE001 - grade() below re-raises it as before
+        solution = None
+    blockers = grounding_blockers(solution, grounding) if solution is not None else []
+    if blockers:
+        r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
+                        feedback=_ungrounded_reason(blockers), confidence="none")
+    else:
+        r = grade("web", query, parsed["knowns"], parsed["unknowns"],
+                  answer, None, parsed.get("topic_hint"))
+    r.grounding = grounding
     return r.to_dict()
 
 

@@ -70,8 +70,8 @@ origin that carries `Authorization` will fail. This works because:
 | `GET /stats` | No | — | Route split and latency summary |
 | `GET /me` | **Yes** | — | Who is calling and their role (below) |
 | `POST /solve` | **Yes** | `{"query": str, "session_id": str, "render": "solve" \| "tutor"}` | The solve result (`frontend/src/api/types.ts`, `engine/physics_mode_api.json`) |
-| `POST /parse` | **Yes** | `{"query": str}` | `{"gradable": bool, "reason"?, "unknowns", "given", "parsed"}` |
-| `POST /grade` | **Yes** | `{"query": str, "parsed": <from /parse>, "student_answer": {name: number}}` | The grade result |
+| `POST /parse` | **Yes** | `{"query": str}` | `{"gradable": bool, "reason"?, "unknowns", "given", "parsed", "grounding"}` |
+| `POST /grade` | **Yes** | `{"query": str, "parsed": <from /parse>, "student_answer": {name: number}}` | The grade result (now with `grounding`) |
 | `POST /similar` | **Yes, admins only** | *(copy from `server.py`)* | Problems similar to the typed text. The server embeds the text, then calls `match_problems` with the admin's own sign-in |
 
 `session_id` groups usage statistics for one browser tab. It is **not** a student identifier. Keep it a random id.
@@ -105,6 +105,35 @@ Call it after sign-in (and after a page reload with a saved session) to decide w
 Order of checks:
 - `/solve`, `/parse`, `/grade`: **rate limit → token → guest count → work**. A bad token can still get a 429 before a 401.
 - `/similar`: **token → admin → rate limit → embed call**. Admin comes first so a non-admin can never use up the shared limit or trigger an AI call.
+
+### 3.5 Grounding: was each number written in the problem? (added in contract 1.2.0)
+
+The AI reads the numbers out of the problem; the server now checks each one it supplied against the text.
+A value counts as written in the problem only if it matches a number there (within 1%), after the conversion
+its written unit allows (`25 km` → 25000; a bare `5` never stands for 5000). Values the engine adds itself
+(`g`, constants, "a proton", "from rest") and symbols are not checked.
+
+`/solve`, `/parse` and `/grade` all return a new `grounding` field. Nothing else changed shape.
+
+```json
+"grounding": {
+  "a":  {"origin": "model", "status": "grounded", "basis": "source"},
+  "t":  {"origin": "model", "status": "not_grounded", "code": "off_by_power_of_ten"},
+  "v0": {"origin": "named_object", "status": "exempt"}
+}
+```
+
+When a value the formula **uses** is `not_grounded`:
+- `/solve`: the answer is still shown, but under **Needs review** (`verification: "needs_review"`), and
+  `explanation` ends with a reason naming the quantity, e.g. "the value used for t doesn't match any number written in the problem".
+- `/parse`: `gradable: false`, and `reason` names the quantity.
+- `/grade`: `assessment: "not_assessable"`, and `feedback` names the quantity.
+
+A `not_grounded` value that no formula uses is listed in `grounding` but changes nothing.
+The UI needs no change: it already shows `explanation`, `reason` and `feedback`.
+
+`/grade` never reads grounding (or sources) from the browser. It checks `parsed.knowns` against `query` again
+itself, so send the same `query` you sent to `/parse`.
 
 ---
 

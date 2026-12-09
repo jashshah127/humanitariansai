@@ -73,6 +73,9 @@ class GradeResult:
     missing: list = field(default_factory=list)   # asked-for quantities the student left out
     verification: str = ""
     badge: str = ""
+    # Per known: was a model-supplied value written in the problem? Filled in by the
+    # server (see server.api_grade); grade() itself does not check it.
+    grounding: Optional[dict] = None
 
     def __post_init__(self):
         if self.assessment in _GRADED:
