@@ -214,7 +214,12 @@ def solve(card, knowns):
     end. That was an interface limitation being reported as a coverage gap, which is a
     worse failure than an honest gap: it hid capability that already existed.
     """
-    symbolic_mode = not all(_is_numeric(v) for v in knowns.values())
+
+    # Symbolic only if an answer still contains a symbol after substitution. Deciding
+    # from the inputs instead let a symbol the card never uses (the parser read
+    # "at t=tau" as a symbolic t) turn a fully numeric problem symbolic, so the student
+    # saw "9 - 9*exp(-1)" and no number (battery P013, 2026-12-09).
+    symbolic_mode = any(getattr(v, "free_symbols", None) for d in sols for v in d.values())
     subs_map = {sp.Symbol(n): (v if not isinstance(v, str) else sp.Symbol(v))
                 for n, v in knowns.items()}
     sym_sols, simplified, symbolic_form = symbolic_solution(card)
