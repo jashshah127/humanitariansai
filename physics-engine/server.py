@@ -72,6 +72,7 @@ from classifier import GeminiClassifierLLM
 from embeddings import GeminiEmbedder
 from rate_limit import RateLimiter
 import static_files
+import sanity
 
 # Global, not per-caller -- see rate_limit.py's docstring for why. 8/min stays under
 # GeminiLLM's own documented ~9-10 RPM free-tier floor with margin, since this limiter
@@ -371,6 +372,13 @@ def api_parse(body):
         return no("symbolic")
 
     card = next(c for c in ALL_CARDS if c.id == solution["retrieve"]["matched"])
+    # Never grade against an answer to a problem that doesn't make physical sense, or
+    # whose numbers came without units (engine/sanity.py; battery V003-V005, V012).
+    problems = sanity.problems(card, parsed, solution.get("final_answer"))
+    if problems:
+        return {"gradable": False,
+                "reason": "This problem can't be graded: " + "; ".join(problems) + ".",
+                "unknowns": [], "given": [], "parsed": None}
     asked = [u for u in parsed["unknowns"] if u in solution["final_answer"]]
     if not asked:
         return no("no_unknowns")

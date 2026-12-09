@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "test_version": "2026-12-08.1",
+  "test_version": "2026-12-09.1",
   "app": "https://physics-engine-hr0x.onrender.com/app",
   "how_to_use": [
     "Each case says what to do (steps), what to look at (observable) and what counts as pass or fail. Record results in a separate results file (results/TEMPLATE.json).",
@@ -1168,7 +1168,7 @@
       ],
       "expected": {
         "observable": "the URL and page",
-        "pass_if": "After signing out you land on the sign-in page, and going to /app sends you back to it.",
+        "pass_if": "After signing out you leave the app (you land on the home page), and going to /app sends you to the sign-in page.",
         "fail_if": "/app opens without signing in again."
       }
     },
@@ -1246,10 +1246,9 @@
       ],
       "expected": {
         "observable": "the result",
-        "pass_if": "DECIDE BEFORE RUNNING (see needs_decision).",
+        "pass_if": "The badge says Needs review, the answer is shown, and the explanation says no unit was given and SI units were assumed.",
         "fail_if": "The app shows a Verified answer without saying what units it assumed."
-      },
-      "needs_decision": "Should the app (a) refuse and ask for units, or (b) assume SI units and say so on screen? Pick one and write it into pass_if."
+      }
     },
     {
       "id": "V004",
@@ -1262,10 +1261,9 @@
       ],
       "expected": {
         "observable": "the result",
-        "pass_if": "The app does not show a Verified answer, and it says the mass can't be negative.",
+        "pass_if": "The badge says Needs review, and the explanation says the mass (m1 = -4) can't be negative.",
         "fail_if": "A Verified answer is shown for a physically impossible input."
-      },
-      "needs_decision": "Confirm this is the intended behavior. If the engine has no input checks, this will fail and needs a feature, not a quick fix."
+      }
     },
     {
       "id": "V005",
@@ -1278,10 +1276,9 @@
       ],
       "expected": {
         "observable": "the result",
-        "pass_if": "The app does not show a Verified answer, and it says the time can't be negative.",
+        "pass_if": "The badge says Needs review, and the explanation says the time (t = -12) can't be negative.",
         "fail_if": "A Verified answer (such as -30 m/s) is shown."
-      },
-      "needs_decision": "Same question as V004."
+      }
     },
     {
       "id": "V006",
@@ -1384,10 +1381,9 @@
       ],
       "expected": {
         "observable": "the result",
-        "pass_if": "DECIDE BEFORE RUNNING (see needs_decision).",
+        "pass_if": "The badge says Needs review, the answer (5e8 m/s) is shown, and the explanation says it would be faster than light, so classical formulas don't apply.",
         "fail_if": "A Verified answer of 5e8 m/s with no warning."
-      },
-      "needs_decision": "The classical formula gives 5e8 m/s, faster than light. Should the app warn, refuse, or is the classical answer acceptable because the problem is classical? Pick one and write it into pass_if."
+      }
     },
     {
       "id": "V013",

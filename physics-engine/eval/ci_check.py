@@ -1256,6 +1256,39 @@ def review_badge_rules():
         return False, f"unplaced quantity still shown as {extra.verification}"
     return True, "clean parse -> Verified; unplaced quantity -> Needs review with the answer shown"
 
+def physical_sense_rules():
+    """Negative inputs, missing units and faster-than-light answers are never Verified,
+    and are never graded; zero, LaTeX units and 'starts from rest' are not flagged."""
+    import json as _json
+    import sanity
+    from physics_mode import PhysicsEngineMode
+
+    def solve(knowns, sources, unknowns):
+        reply = _json.dumps({"topic_hint": "Mechanics", "unknowns": unknowns,
+                             "knowns": {k: {"value": v, "source": sources[k]}
+                                        for k, v in knowns.items()}})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve("ci", "s1")
+
+    rest = {"v0": "starts from rest", "a": "2.5 m/s^2"}
+    cases = [  # (what, t, t's source phrase, a's source phrase, expected badge)
+        ("normal", 12, "for 12 s", "2.5 m/s^2", "verified"),
+        ("zero time", 0, "for 0 s", "2.5 m/s^2", "verified"),
+        ("negative time", -12, "for -12 s", "2.5 m/s^2", "needs_review"),
+        ("faster than light", 2e8, "for 2e8 s", "2.5 m/s^2", "needs_review"),
+        ("missing units", 12, "for 12", "accelerates at 2.5", "needs_review"),
+    ]
+    for what, t, t_src, a_src, want in cases:
+        r = solve({"v0": 0, "a": 2.5, "t": t}, {**rest, "a": a_src, "t": t_src}, ["v"])
+        if r.verification != want or r.answer is None:
+            return False, f"{what}: {r.verification} (wanted {want}, answer still shown)"
+    for phrase in ("$4 \\mathrm{~m}$", "$30^{\\circ}$", "50 \\ \\Omega", "2 \\, \\mu \\mathrm{C}",
+                   "a 12 V source", "k=500 N/m"):
+        if not sanity._has_unit(phrase):
+            return False, f"unit not recognised in {phrase!r}"
+    if sanity._has_unit("2.5 for 12"):
+        return False, "'2.5 for 12' read as having a unit"
+    return True, ("negative input, missing unit, faster than light -> Needs review with the "
+                  "answer shown; zero and LaTeX units pass")
 
 def benchmark_scoring_rules():
     """Scoring converts benchmark units to SI and reads degree/percent answers."""
@@ -1295,6 +1328,7 @@ if __name__ == "__main__":
     check("partial closure", partial_closure_rules)
     check("book-checked cards", book_checked_cards)
     check("review badge rules", review_badge_rules)
+    check("physical sense rules", physical_sense_rules)
     check("benchmark scoring units", benchmark_scoring_rules)
     check("glossary covers every card variable", glossary_covers_cards)
     check("identity scoping enforced", identity_scoping_enforced)
