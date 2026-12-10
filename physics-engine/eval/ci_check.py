@@ -1955,6 +1955,196 @@ def grounding_rules():
                   "exemptions, odd input")
 
 
+def grounding_words_rules():
+    """Numbers a problem writes in words or as a small expression: "fundamental" -> 1 for
+    the harmonic number only, "third harmonic" -> 3, sqrt(3)/12 -> 0.1443, 1/8 -> 0.125.
+    Battery P017 and P018 end to end with a stubbed parse: Verified when the parse is
+    right, Needs review when it is not."""
+    import json as _json
+    from grounding import check_grounding
+    from physics_mode import PhysicsEngineMode
+
+    def status(text, name, value, source=""):
+        return check_grounding(text, {name: value}, {name: source}, {})[name]["status"]
+
+    cases = {}
+    violin = ("A violin string that has a length of 0.5 m has a fundamental frequency of "
+              "200 Hz. What is the speed of transverse pulses on this string?")
+    cases["fundamental -> n_harmonic 1"] = (
+        (status(violin, "n_harmonic", 1), status(violin, "n_harmonic", 1, "fundamental"),
+         status(violin, "n_harmonic", 1, "fundamental frequency of 200 Hz")),
+        ("grounded",) * 3)
+    cases["fundamental is not n_harmonic 3"] = (
+        (status(violin, "n_harmonic", 3), status(violin, "n_harmonic", 3, "fundamental")),
+        ("not_grounded",) * 2)
+    cases["fundamental grounds 1 for no other name"] = (
+        (status(violin, "mu", 1), status(violin, "m", 1, "fundamental")),
+        ("not_grounded",) * 2)
+    cases["third harmonic -> 3, not 1"] = (
+        (status("a pipe sounding its third harmonic", "n_harmonic", 3),
+         status("a pipe sounding its third harmonic", "n_harmonic", 1)),
+        ("grounded", "not_grounded"))
+    cases["second-harmonic, first harmonic"] = (
+        (status("in its second-harmonic mode", "n_harmonic", 2),
+         status("the first harmonic is 110 Hz", "n_harmonic", 1)),
+        ("grounded", "grounded"))
+    # The first overtone is n = 2 on a string or open pipe but n = 3 on a closed pipe.
+    cases["overtone words are not read"] = (
+        (status("its first overtone", "n_harmonic", 2),
+         status("its first overtone", "n_harmonic", 3)),
+        ("not_grounded",) * 2)
+    cases["fundamental charge is not a harmonic"] = (
+        status("a fundamental charge e", "n_harmonic", 1), "not_grounded")
+
+    for label, text in (("sqrt()", "mu = sqrt(3)/12"), ("\\sqrt{}", "mu = \\sqrt{3}/12"),
+                        ("root sign", "mu = √3/12"),
+                        ("\\frac", "$\\mu = \\frac{\\sqrt{3}}{12}$")):
+        cases[f"{label}: 0.14434 grounded, 0.2 not"] = (
+            (status(text, "mu", 0.14434), status(text, "mu", 0.2)),
+            ("grounded", "not_grounded"))
+    for label, text, value in (("1/8", "a 1/8 share", 0.125),
+                               ("\\frac{1}{8}", "$\\frac{1}{8}$", 0.125),
+                               ("2\\sqrt{2}", "$2\\sqrt{2}$ m", 2.8284),
+                               ("2π", "at 2π rad/s", 6.2832),
+                               ("1/2 km", "1/2 km away", 500.0)):
+        cases[f"expression {label}"] = (status(text, "x", value), "grounded")
+    cases["1/8 still grounds 1 and 8"] = (
+        (status("a 1/8 share", "x", 1), status("a 1/8 share", "x", 8)), ("grounded",) * 2)
+    cases["expression carrying on is not read"] = (
+        (status("1/2 × 10^3 m", "x", 0.5), status("sqrt(2)^3", "x", 1.4142)),
+        ("not_grounded",) * 2)
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    def violin_parse(n):
+        return {"L_string": {"value": 0.5, "source": "a length of 0.5 m"},
+                "n_harmonic": {"value": n, "source": "fundamental frequency"},
+                "f": {"value": 200, "source": "fundamental frequency of 200 Hz"}}
+
+    r = run(violin, violin_parse(1), ["v"])
+    cases["P018 n_harmonic 1 -> verified, v = 200"] = (
+        (r.verification, round((r.answer or {}).get("v", 0), 6)), ("verified", 200.0))
+    r = run(violin, violin_parse(3), ["v"])
+    cases["P018 n_harmonic 3 -> needs review naming it"] = (
+        (r.verification, "n_harmonic" in r.explanation), ("needs_review", True))
+
+    brick = ("A brick is moving upwards on an inclined plane with an angle of 30 degrees to "
+             "the horizontal at an initial velocity of 1.5 m/s, and the coefficient of "
+             "friction is mu = sqrt(3)/12. Determine the time t1 at which the brick reaches "
+             "its highest point.")
+
+    def brick_parse(mu):
+        return {"v0": {"value": 1.5, "source": "initial velocity of 1.5 m/s"},
+                "theta_deg": {"value": 30, "source": "30 degrees"},
+                "mu": {"value": mu, "source": "mu = sqrt(3)/12"}}
+
+    r = run(brick, brick_parse(0.14434), ["t_stop"])
+    cases["P017 mu = sqrt(3)/12 -> verified, t = 0.2449"] = (
+        (r.verification, round((r.answer or {}).get("t_stop", 0), 4)), ("verified", 0.2449))
+    r = run(brick, brick_parse(0.2), ["t_stop"])
+    cases["P017 mu = 0.2 -> needs review naming it"] = (
+        (r.verification, "mu" in r.explanation), ("needs_review", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: harmonic words for n_harmonic only, sqrt/frac/pi "
+                  "expressions, battery P017 + P018 Verified when right, Needs review when not")
+
+
+def grounding_sign_rules():
+    """Battery V004/V005: a minus sign written before a quantity that can't be negative
+    ("mass -4 kg", "for -12 s") must not vanish in the parse. Read as 4 / 12, the value is
+    not grounded ("sign_dropped") so the answer is shown under Needs review naming it;
+    read as -4 / -12, the physical-sense rule (sanity.py) still says why. Ranges,
+    subtraction, exponents, unit powers, dates and hyphenated sizes raise nothing."""
+    import json as _json
+    from grounding import check_grounding, reason_text
+    from physics_mode import PhysicsEngineMode
+
+    def code(text, name, value, source=""):
+        e = check_grounding(text, {name: value}, {name: source}, {})[name]
+        return e.get("code") or e["status"]
+
+    cases = {}
+    for label, text, name, value in (
+            ("ASCII minus", "a mass of -4 kg", "m", 4),
+            ("Unicode minus", "a mass of −4 kg", "m", 4),
+            ("minus word", "a mass of minus 4 kg", "m", 4),
+            ("decimal", "for -4.0 s", "t", 4),
+            ("LaTeX", "$m = -4\\,\\mathrm{kg}$", "m", 4),
+            ("no unit, end of value", "with mu = -0.2.", "mu", 0.2),
+            ("expression", "t = -√3/12 s", "t", 0.14434)):
+        cases[f"dropped sign: {label}"] = (code(text, name, value), "sign_dropped")
+    for label, text, name, value in (
+            ("range 4-6 kg", "a 4-6 kg block", "m", 6),
+            ("spaced range", "blocks of 4 - 6 kg", "m", 6),
+            ("subtraction", "x - 4 = 0 after 4 s", "t", 4),
+            ("x-axis", "along the x-axis for 4 s", "t", 4),
+            ("date", "on 2026-12-09 for 9 s", "t", 9),
+            ("1.5-m rope", "a 1.5-m rope", "L", 1.5),
+            ("3-4-5 triangle", "a 3-4-5 triangle", "L", 4),
+            ("exponent", "a 2 × 10^-3 kg bead", "m", 0.002),
+            ("algebra -200x", "F = -200x N/m", "k", 200),
+            ("charge is a magnitude", "a -3 μC charge", "q1_abs", 3e-6),
+            ("signed quantity", "v = -4 m/s", "v", 4),
+            ("Celsius keeps its sign", "at -10 °C", "T_temp", 263.15),
+            ("also written positive", "-4 kg and 4 kg", "m", 4)):
+        cases[f"no sign flag: {label}"] = (code(text, name, value), "grounded")
+    cases["unit power m s^-1 is not minus one"] = (
+        code("at 3 m s^-1 for 1 s", "t", 1), "grounded")
+    cases["reason names the sign"] = (
+        reason_text(["t"], {"t": {"status": "not_grounded", "code": "sign_dropped"}}),
+        "the problem writes a minus sign before t, but it was read as positive")
+    cases["reason without entries unchanged"] = (
+        reason_text(["t"]), "the value used for t doesn't match any number written in the "
+        "problem")
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    v004 = ("Two blocks of mass -4 kg and 6 kg are connected by a string over a frictionless "
+            "pulley (Atwood machine). Find the acceleration and the tension.")
+    v005 = ("A car starts from rest and accelerates uniformly at 2.5 m/s^2 for -12 s. "
+            "Find the final speed.")
+
+    def atwood(m1):
+        return {"m1": {"value": m1, "source": "mass -4 kg"},
+                "m2": {"value": 6, "source": "6 kg"}}
+
+    def car(t):
+        return {"v0": {"value": 0, "source": "starts from rest"},
+                "a": {"value": 2.5, "source": "accelerates uniformly at 2.5 m/s^2"},
+                "t": {"value": t, "source": "for -12 s"}}
+
+    for label, text, parse, unknowns, name in (("V004", v004, atwood(4), ["a", "T"], "m1"),
+                                               ("V005", v005, car(12), ["v"], "t")):
+        r = run(text, parse, unknowns)
+        cases[f"{label} sign dropped -> needs review, answer shown, {name} named"] = (
+            (r.verification, r.answer is not None, r.grounding[name].get("code"),
+             f"value used for {name}" in r.explanation),
+            ("needs_review", True, "sign_dropped", True))
+    for label, text, parse, unknowns, name, what in (
+            ("V004", v004, atwood(-4), ["a", "T"], "m1", "mass"),
+            ("V005", v005, car(-12), ["v"], "t", "time")):
+        r = run(text, parse, unknowns)
+        cases[f"{label} sign kept -> negative-input review as before"] = (
+            (r.verification, r.grounding[name]["status"],
+             f"the {what} ({name} = " in r.explanation),
+            ("needs_review", "grounded", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: written minus kept or flagged (V004, V005); ranges, "
+                  "subtraction, exponents, dates, magnitudes raise nothing")
+
+
 def grounding_speed():
     """The server does not limit query length, so grounding must stay linear: 100,000
     characters of number-and-unit fragments, and a few nastier shapes, each under 1 s."""
@@ -2303,6 +2493,8 @@ if __name__ == "__main__":
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)
+    check("grounding reads words and expressions", grounding_words_rules)
+    check("grounding keeps written minus signs", grounding_sign_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
