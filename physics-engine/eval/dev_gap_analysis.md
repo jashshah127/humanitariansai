@@ -23,15 +23,15 @@ Short ids in the text: CM-n = ClassicalMechanics-n, CE-n = ClassicalElectromagne
 | Category | DEV problems |
 |---|---|
 | (a) covered by an existing card | 10 |
-| (b) new card, BUILT (pass 1: 11, pass 2: 8) | 19 |
-| (b) coverable by a new card, not built | 8 |
+| (b) new card, BUILT (pass 1: 11, pass 2: 8, pass 3: 1) | 20 |
+| (b) coverable by a new card, not built | 7 |
 | (c) out of reach for one card | 46 |
 | total | 83 |
 
 | Subject / topic (dataset labels) | (a) | (b) built | (b) not built | (c) | total |
 |---|---|---|---|---|---|
 | Classical Electromagnetism / Circuit Analysis | 1 | 3 | 2 | 6 | 12 |
-| Classical Electromagnetism / Electrostatics | 2 | 1 | 2 | 2 | 7 |
+| Classical Electromagnetism / Electrostatics | 2 | 2 | 1 | 2 | 7 |
 | Classical Electromagnetism / Magstatics | 0 | 2 | 2 | 1 | 5 |
 | Classical Mechanics / Central Force Motion | 0 | 0 | 0 | 2 | 2 |
 | Classical Mechanics / Particle Dynamics | 2 | 1 | 0 | 13 | 16 |
@@ -44,14 +44,15 @@ continues an earlier part or needs a figure (8); conceptual or convention-only a
 
 ## Hand-parse check: before and after the new cards
 
-| Set | DEV problems | BEFORE (40 cards) | AFTER pass 1 (45 cards) | AFTER pass 2 (54 cards) |
-|---|---|---|---|---|
-| (a) existing cards | 10 | 9 match, 1 mismatch (CE-21, dataset slip), all verified | unchanged | unchanged |
-| (b) built in pass 1 | 11 | 0 answered (all `no_deterministic_path`) | 11 match, all `verified` | unchanged |
-| (b) built in pass 2 | 8 | 0 answered (all `no_deterministic_path`) | 0 answered | 8 match, all `verified` |
-| **total answered and matching** | 83 | **9** | **20** | **28** |
+| Set | DEV problems | BEFORE (40 cards) | AFTER pass 1 (45 cards) | AFTER pass 2 (54 cards) | AFTER pass 3 (55 cards) |
+|---|---|---|---|---|---|
+| (a) existing cards | 10 | 9 match, 1 mismatch (CE-21, dataset slip), all verified | unchanged | unchanged | unchanged |
+| (b) built in pass 1 | 11 | 0 answered (all `no_deterministic_path`) | 11 match, all `verified` | unchanged | unchanged |
+| (b) built in pass 2 | 8 | 0 answered (all `no_deterministic_path`) | 0 answered | 8 match, all `verified` | unchanged |
+| (b) built in pass 3 | 1 | 0 answered (`no_deterministic_path`) | 0 answered | 0 answered | 1 match, `verified` |
+| **total answered and matching** | 83 | **9** | **20** | **28** | **29** |
 
-Same caveat as before: these are hand parses run through the engine, so 28/83 says which
+Same caveat as before: these are hand parses run through the engine, so 29/83 says which
 DEV problems the cards can answer when the parse is right. It is not an accuracy number.
 
 Informational, not counted: CM-1573 (a rod clamped at its middle) gives the dataset's
@@ -105,7 +106,9 @@ CE-38 needed one change to pass: the pipeline's residual check is absolute (1e-4
 3.6e16 Pa one float step is about 4 Pa, so `p = sigma^2/(2 eps0)` was flagged on rounding
 alone. The card writes the same equation as `2 eps0 p = sigma^2`, which keeps the checked
 residual at the scale of sigma^2. Other cards with very large outputs could hit the same
-limit; the pipeline was not changed here.
+limit; the pipeline was not changed here. (Later fixed in the pipeline: the residual check
+is now relative to the size of the equation's terms, and the card is back to the plain
+`p = sigma^2/(2 eps0)`; see the "relative residual tolerance" CI check.)
 
 A mutation test was run: dropping the `1 +` in MECH-STOPPING-FORCE (the classic "forgot the
 weight" slip) made `dev_split_cards_2` FAIL. Its DEV value moved only 1% (inside the 2%
@@ -116,10 +119,21 @@ External checks are hand computations from the same textbook formulas with diffe
 numbers (stated in the test comments); no printed textbook value was verified without
 network access, so none is claimed.
 
-### Not built (8), and why
+### Pass 3 (1 card, 1 DEV problem)
 
-- CE-58 (capacitance from resistance in a conducting dielectric, C = eps / (sigma R)):
-  clean and general; left out only to keep pass 2 near its 5-8 card target. Best next one.
+The "best next" row left over from pass 2. Same rules; checks in `dev_split_cards_3()`.
+
+| Card | Knowns -> outputs | DEV ids | Independent verify route |
+|---|---|---|---|
+| EM-CAP-LEAKY-MEDIUM | epsilon_0, epsilon_r, sigma_cond, R_leak -> C_leak, tau_relax | CE-58 | concentric spheres with the same R give C from the capacitor formula; a parallel-plate cell's R x C gives tau; epsilon_r < 1 flagged |
+
+C R = eps/sigma holds for any electrode shape because R and C come from the same field
+pattern, so the card takes no geometry. tau_relax = eps/sigma needs no R, and partial
+closure answers it alone. A 1% error put into the card's C (inside the 2% DEV match
+tolerance) made `dev_split_cards_3` FAIL through the verify route and the hand checks.
+
+### Not built (7), and why
+
 - CE-54 (mutual inductance of coaxial coils): the dataset puts the long-solenoid field
   mu0 N1 I / l1 into an outer coil whose length EQUALS its radius (1 m by 1 m). At the centre
   of such a coil the on-axis field is (l/2)/sqrt((l/2)^2 + r^2) = 0.447 of that, so the
@@ -143,7 +157,7 @@ network access, so none is claimed.
 
 ## Per-problem table
 
-| DEV id | Dataset topic | Category | Card | Hand parse | BEFORE (40 cards) | AFTER (54 cards) |
+| DEV id | Dataset topic | Category | Card | Hand parse | BEFORE (40 cards) | AFTER (55 cards) |
 |---|---|---|---|---|---|---|
 | ClassicalElectromagnetism-101 | Circuit Analysis | b (built) | EM-IND-SOLENOID | {mu_0, N_turns, l_coil, r_coil} -> L_self | declined (no card) | 1.974e-2 H vs 1.97e-2: match |
 | ClassicalElectromagnetism-109 | Circuit Analysis | b (built) | EM-TLINE-LOSSLESS | {Z0, v_wave} -> C_per_m, L_per_m (partial closure: no pulse data needed) | declined (no card) | 40 pF/m, 4.0e-7 H/m vs 40, 4e-7: match |
@@ -165,7 +179,7 @@ network access, so none is claimed.
 | ClassicalElectromagnetism-50 | Electrostatics | c | - | charge sharing between two spheres, energy change (several steps) | not run | - |
 | ClassicalElectromagnetism-519 | Circuit Analysis | b (not built) | reflection-coefficient card (proposed) | input reflection coefficient at an ideal zero-impedance source (-1) | not run | - |
 | ClassicalElectromagnetism-54 | Magstatics | b (not built) | coaxial mutual-inductance card (skipped) | M = mu0 N1 N2 pi r2^2 / l1 is the dataset's long-solenoid formula, but the outer coil's length equals its radius; the centre field is 0.447 of the long-solenoid value (about 17.7 uH, not 39.5), so no card can match it safely | not run | - |
-| ClassicalElectromagnetism-58 | Electrostatics | b (not built) | RC = eps/sigma card (proposed, best next) | capacitance from resistance in a conducting dielectric | not run | - |
+| ClassicalElectromagnetism-58 | Electrostatics | b (built, pass 3) | EM-CAP-LEAKY-MEDIUM | {epsilon_0, epsilon_r, sigma_cond, R_leak} -> C_leak | declined (no card) | 7.083e-11 F vs 7.08e-11: match |
 | ClassicalElectromagnetism-6 | Magstatics | b (built, pass 2) | EM-IND-TOROID-GAP | {mu_0, N_turns, A_core, r_ring, gap_width, mu_r} -> L_toroid | declined (no card) | 1.145 H vs 1.14: match |
 | ClassicalElectromagnetism-62 | Circuit Analysis | c | - | scaling argument (L goes as linear size) | not run | - |
 | ClassicalElectromagnetism-87 | Electrostatics | b (built, pass 2) | EM-CAP-ISOLATED-GAP-WORK | {epsilon_0 = 8.9e-12 (stated), A_plate, d_gap_initial, d_gap_final, V_charged} -> W_gap | declined (no card) | 8.9e-5 J vs 8.9e-5: match (8.854e-5 with CODATA eps0, also a match) |

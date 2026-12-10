@@ -509,6 +509,28 @@ def _term_value(term):
     return float("nan") if root else value
 
 
+def expression_value(text):
+    """The value of a string that is WHOLLY one small written expression -- sqrt(3)/12,
+    √3/12, \\frac{\\sqrt{3}}{12}, 1/8, 2*pi, π -- optionally after a minus sign; else
+    None. Same pattern and token reader as the text scan above, so nothing is evaluated
+    beyond numbers, square roots, pi and one fraction (no names, no other functions)."""
+    if not isinstance(text, str) or len(text) > 80:
+        return None
+    body = text.strip()
+    sign = 1.0
+    if body[:1] in ("-", "−"):
+        sign, body = -1.0, body[1:].lstrip()
+    m = _EXPRESSION.fullmatch(body)
+    if m is None:
+        return None
+    num, den = (m.group(1), m.group(2)) if m.group(1) is not None else (m.group(3), m.group(6))
+    value = _term_value(num)
+    if den is not None:
+        d = _term_value(den)
+        value = value / d if d and math.isfinite(d) else float("nan")
+    return sign * value if math.isfinite(value) else None
+
+
 def _extract_extras(scan):
     """Readings in a _scan_copy that are not plain numbers: harmonic words (for
     HARMONIC_QUANTITIES only) and small expressions. Same _Num shape, in text order.
