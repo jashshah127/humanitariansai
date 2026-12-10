@@ -1350,6 +1350,74 @@ def partial_closure_rules():
     return True, "asked unknown answered without unneeded inputs; needed input missing -> still declines"
 
 
+def relative_residual_rules():
+    """The residual check is relative to the size of the equation's terms. An absolute
+    1e-4 flagged a correct 3.6e16 Pa on rounding (DEV CE-38), passed any wrong answer
+    below 1e-4, and the partial path flagged a correct answer on a 6e-27 float residual."""
+    import sympy as sp
+    from formula_kb import ALL_CARDS
+    from models import FormulaCard
+    from pipeline import solve_physics_problem, verify, _solve_and_verify_partial
+    from variable_glossary import CONSTANTS
+    cards = {c.id: c for c in ALL_CARDS}
+
+    def residual_ok(card_id, knowns, solved):
+        return verify(cards[card_id], knowns, solved)["residual_check"]["ok"]
+
+    def off_by_1pct(answer, name):
+        wrong = dict(answer)
+        wrong[name] *= 1.01
+        return wrong
+
+    # Large: 1 C on a 1 cm shell, p = sigma^2/(2 eps0) ~ 3.6e16 Pa, residual ~2 Pa.
+    shell = {"epsilon_0": CONSTANTS["epsilon_0"], "Q_shell": 1.0, "R_shell": 0.01}
+    r = solve_physics_problem("ci", "", shell, ["p_shell"])
+    if r["verify"] is None or r["verify"]["status"] != "verified":
+        return False, f"3.6e16 Pa shell pressure not verified: {r['verify']}"
+    p_right = {"sigma_shell": 1.0 / (4 * 3.141592653589793 * 1e-4),
+               "p_shell": r["final_answer"]["p_shell"]}
+    if residual_ok("EM-ELEC-SHELL-PRESSURE", shell, off_by_1pct(p_right, "p_shell")):
+        return False, "shell pressure 1% too big passed the residual check"
+    # Tiny: four 1 fF capacitors in parallel at 2 V -> 4e-15 F, 8e-15 J. Under the old
+    # absolute 1e-4 any value this small passed.
+    caps = {"n_caps": 4, "C_each": 1e-15, "V": 2.0}
+    r = solve_physics_problem("ci", "", caps, ["C_eq", "U_cap"])
+    if r["verify"]["status"] != "verified" or abs(r["final_answer"]["C_eq"] - 4e-15) > 1e-27:
+        return False, f"femtofarad caps not verified: {r['final_answer']} {r['verify']['status']}"
+    for name in ("C_eq", "U_cap"):
+        if residual_ok("EM-CAP-PARALLEL-IDENTICAL", caps, off_by_1pct(r["final_answer"], name)):
+            return False, f"femtofarad {name} 1% off passed the residual check"
+    # Near zero: v = v0 + a t = 0.3 - 0.1 x 3 is -5.6e-17 in floats; exact 0 is right too,
+    # judged against the terms v0 and a t, while 1% of them (0.003) is wrong.
+    kin = {"v0": 0.3, "a": -0.1, "t": 3.0}
+    if not residual_ok("MECH-KIN-1D", kin, {"v": 0.0, "s": 0.45}):
+        return False, "v = 0 (exact answer, float noise in the equation) flagged"
+    if residual_ok("MECH-KIN-1D", kin, {"v": 0.003, "s": 0.45}):
+        return False, "v = 0.003 for an exact 0 passed the residual check"
+    # Partial path: a card built straight from floats (not _subs_inputs) whose asked
+    # unknown 1/(Z0 v) differs from the cached solution's (1/Z0)(1/v) by 6e-27.
+    S = sp.Symbol
+
+    def eqs(k):
+        return [sp.Eq(S("C_ci"), 1 / (k["Z0"] * k["v_wave"])),
+                sp.Eq(S("E_ci"), k["V_pulse"] ** 2 * k["t_pulse"] / k["Z0"])]
+    card = FormulaCard(id="CI-PARTIAL-FLOAT", name="ci", topic="E&M", subtopic="Circuits",
+                       applicability="ci", required_knowns=["Z0", "v_wave", "V_pulse", "t_pulse"],
+                       solves_for=["C_ci", "E_ci"], build_equations=eqs,
+                       output_units={"C_ci": "F/m", "E_ci": "J"}, pitfalls="",
+                       must_be_positive=["C_ci"], verify_fn=None)
+    line = {"Z0": 75.0, "v_wave": 2.3e8}
+    answer, _, vr = _solve_and_verify_partial(card, line, ["C_ci"], ["V_pulse", "t_pulse"])
+    if vr["status"] != "verified":
+        return False, f"partial answer flagged on float rounding: {vr['residual_check']}"
+    wrong = {"C_ci": answer["C_ci"] * 1.01, "E_ci": S("V_pulse") ** 2 * S("t_pulse") / 75.0}
+    if verify(card, {**line, "V_pulse": S("V_pulse"), "t_pulse": S("t_pulse")}, wrong,
+              symbolic_mode=True)["residual_check"]["ok"]:
+        return False, "partial answer 1% off passed the residual check"
+    return True, ("3.6e16 Pa, 4e-15 F, an exact 0 and a partial answer with a 6e-27 float "
+                  "residual verify; 1% off fails at every scale")
+
+
 def book_checked_cards():
     """New cards are tested against values checked in a textbook, not against themselves."""
     from pipeline import solve_physics_problem
@@ -2728,6 +2796,7 @@ if __name__ == "__main__":
     check("symbolic coverage", symbolic_coverage)
     check("symbolic input mode", symbolic_input_mode)
     check("partial closure", partial_closure_rules)
+    check("relative residual tolerance", relative_residual_rules)
     check("book-checked cards", book_checked_cards)
     check("book-checked E&M cards", book_checked_em_cards)
     check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)

@@ -105,7 +105,9 @@ CE-38 needed one change to pass: the pipeline's residual check is absolute (1e-4
 3.6e16 Pa one float step is about 4 Pa, so `p = sigma^2/(2 eps0)` was flagged on rounding
 alone. The card writes the same equation as `2 eps0 p = sigma^2`, which keeps the checked
 residual at the scale of sigma^2. Other cards with very large outputs could hit the same
-limit; the pipeline was not changed here.
+limit; the pipeline was not changed here. (Later fixed in the pipeline: the residual check
+is now relative to the size of the equation's terms, and the card is back to the plain
+`p = sigma^2/(2 eps0)`; see the "relative residual tolerance" CI check.)
 
 A mutation test was run: dropping the `1 +` in MECH-STOPPING-FORCE (the classic "forgot the
 weight" slip) made `dev_split_cards_2` FAIL. Its DEV value moved only 1% (inside the 2%
