@@ -60,7 +60,8 @@ from parse import GeminiLLM, ClaudeLLM, OllamaLLM, FallbackLLM, StubLLM, parse_p
 from physics_mode import PhysicsEngineMode, grounding_blockers
 from pipeline import solve_physics_problem
 from grade_mode import grade, GradeResult, Assessment
-from grounding import check_grounding, engine_provenance, reason_text
+from grounding import (check_grounding, engine_provenance, reason_text, unused_quantities,
+                       unused_reason)
 from variable_glossary import GLOSSARY
 from event_log import EventLog
 from formula_kb import ALL_CARDS
@@ -338,11 +339,17 @@ _NOT_GRADABLE = {
     "no_unknowns": "The engine couldn't tell what this problem asks you to find.",
     # Filled in with grounding.reason_text(), which names the quantity.
     "ungrounded": "The engine won't grade this problem because {reason}.",
+    # Filled in with grounding.unused_reason(), which names the value left out.
+    "unused": "The engine won't grade this problem because {reason}.",
 }
 
 
 def _ungrounded_reason(names, grounding=None):
     return _NOT_GRADABLE["ungrounded"].format(reason=reason_text(names, grounding))
+
+
+def _unused_reason(texts):
+    return _NOT_GRADABLE["unused"].format(reason=unused_reason(texts))
 
 
 # Units for the constants the parser injects (they are not in GLOSSARY).
@@ -400,6 +407,10 @@ def api_parse(body):
         # A value the card uses isn't written in the problem (V-05): the reference may be
         # for different numbers, so grading against it could mark the student wrong.
         return no("ungrounded", _ungrounded_reason(blockers, grounding))
+    if parsed.get("unused_given"):
+        # The problem gives a value the parse left out (a second ball's speed): the
+        # reference may answer a different problem, as in /solve's Needs review.
+        return no("unused", _unused_reason(parsed["unused_given"]))
     if not all(_is_number(v) for v in parsed["knowns"].values()):
         return no("symbolic")
 
@@ -493,9 +504,18 @@ def api_grade(body):
     except Exception:  # noqa: BLE001 - grade() below re-raises it as before
         solution = None
     blockers = grounding_blockers(solution, grounding) if solution is not None else []
+    # Same reverse check as /parse and /solve, worked out here from the text and the
+    # knowns, so nothing the browser says about it is used. Only where a card would give
+    # the reference: elsewhere grade() already declines, with its own message.
+    unused = (unused_quantities(query, parsed["knowns"])
+              if solution is not None and solution["route"] == "deterministic_script"
+              else [])
     if blockers:
         r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
                         feedback=_ungrounded_reason(blockers, grounding), confidence="none")
+    elif unused:
+        r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
+                        feedback=_unused_reason(unused), confidence="none")
     else:
         r = grade("web", query, parsed["knowns"], parsed["unknowns"],
                   answer, None, parsed.get("topic_hint"))
