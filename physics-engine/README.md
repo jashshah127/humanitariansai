@@ -78,8 +78,8 @@ Tutor mode renders the same solution object as a hint ladder and withholds the a
 
 ## Formula cards
 
-`engine/formula_kb.py` holds 54 cards across mechanics, electricity and magnetism, waves and
-thermodynamics. Every card solves symbolically (a general formula, not just a number); 34 also
+`engine/formula_kb.py` holds 55 cards across mechanics, electricity and magnetism, waves and
+thermodynamics. Every card solves symbolically (a general formula, not just a number); 35 also
 carry an independent check that re-derives the answer by a different route. New cards are
 tested against values printed in a textbook, not against themselves (`book-checked` lines in
 `eval/ci_check.py`), and each comes with a case that must still decline when an input is
