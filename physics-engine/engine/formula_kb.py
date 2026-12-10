@@ -30,6 +30,16 @@ def _sin_cos_deg(theta_deg):
     return sp.sin(sp.rad(th)), sp.cos(sp.rad(th))
 
 
+def _subs_inputs(k, names, build):
+    """Build equations in symbols, then substitute the inputs (numbers, or symbols when the
+    pipeline asks for the general form). Keeps the numeric equation's expression tree equal
+    to the cached symbolic solution's, so residuals are exact zeros, not rounding noise."""
+    sy = {n: S(n) for n in names}
+    eqs = build(*(sy[n] for n in names))
+    subs = {sy[n]: k[n] for n in names}
+    return [e.subs(subs) for e in eqs]
+
+
 def _residual_ok(eqs, subs, tol=1e-6):
     for eq in eqs:
         val = (eq.lhs - eq.rhs).subs(subs)
@@ -670,8 +680,105 @@ EM013 = FormulaCard(
     verify_fn=_em013_verify,
 )
 
+# DEV-split cards (2026-12-10), built from the hand-parse gap analysis in
+# eval/dev_gap_analysis.md. New output names throughout (C_per_m, L_per_m, E_pulse, L_self):
+# `C`, `L`, `R` and `E` already mean other things in this KB, and retrieve() only pulls a
+# card whose solves_for overlaps the asked unknowns, so new names keep these cards out of
+# every existing problem's candidate list.
+# These cards build their equations in SYMBOLS and substitute the inputs last
+# (_subs_inputs), so a numeric equation has the same expression tree as the cached symbolic
+# solution. Built straight from Python floats, 1/(Z0*v) and the solved (1/Z0)*(1/v) came out
+# one rounding step apart (residual ~6e-27), and the partial-closure path, which demands an
+# exact symbolic zero, flagged a correct answer.
+
+def _em014_eqs(k):
+    # Lossless transmission line (telegrapher's equations): Z0 = sqrt(L'/C') and
+    # v = 1/sqrt(L'C'), so C' = 1/(Z0 v) and L' = Z0/v. A pulse of amplitude V lasting t
+    # sees the line as a resistance Z0 while it travels, so it carries E = V^2 t / Z0.
+    # The per-length values need no pulse data: partial closure answers C_per_m and L_per_m
+    # alone and still declines E_pulse without V_pulse and t_pulse.
+    Cp, Lp, Ep = S('C_per_m'), S('L_per_m'), S('E_pulse')
+    return _subs_inputs(k, ('Z0', 'v_wave', 'V_pulse', 't_pulse'), lambda Z0, v, V, tp: [
+        sp.Eq(Cp, 1 / (Z0 * v)), sp.Eq(Lp, Z0 / v), sp.Eq(Ep, V**2 * tp / Z0)])
+
+
+def _em014_verify(knowns, solved):
+    # Independent routes. (1) Run the line back: sqrt(L'/C') must give Z0 and
+    # 1/sqrt(L'C') must give v. (2) Energy as stored FIELDS, not power x time: the pulse
+    # occupies a length v t, holding (1/2 C' V^2 + 1/2 L' I^2) per metre with I = V/Z0.
+    Cp, Lp = solved['C_per_m'], solved['L_per_m']
+    Z0, v = knowns['Z0'], knowns['v_wave']
+    z_back, v_back = math.sqrt(Lp / Cp), 1 / math.sqrt(Lp * Cp)
+    tol = 1e-9
+    ok = abs(z_back - Z0) <= tol * Z0 and abs(v_back - v) <= tol * v
+    msg = f"sqrt(L'/C') = {z_back:.6g} ohm, 1/sqrt(L'C') = {v_back:.6g} m/s"
+    if 'E_pulse' in solved:
+        V, tp = knowns['V_pulse'], knowns['t_pulse']
+        I = V / Z0
+        e_fields = (0.5 * Cp * V**2 + 0.5 * Lp * I**2) * v * tp
+        ok = ok and abs(e_fields - solved['E_pulse']) <= tol * max(abs(e_fields), 1e-300)
+        msg += f"; field energy over the pulse length v*t = {e_fields:.6g} J vs {solved['E_pulse']:.6g} J"
+    return ok, msg
+
+
+EM014 = FormulaCard(
+    id="EM-TLINE-LOSSLESS", name="Lossless transmission line: C and L per metre, pulse energy",
+    topic="E&M", subtopic="Circuits",
+    applicability="LOSSLESS line (coax or twin-lead) with characteristic impedance Z0 and "
+                  "wave speed v_wave along it. Gives capacitance and inductance PER METRE and "
+                  "the energy a travelling pulse of amplitude V_pulse and duration t_pulse "
+                  "carries (the line looks like a resistance Z0 to the pulse). Not for lossy "
+                  "lines or for a pulse after it has reflected and overlaps itself.",
+    required_knowns=['Z0', 'v_wave', 'V_pulse', 't_pulse'],
+    solves_for=['C_per_m', 'L_per_m', 'E_pulse'],
+    build_equations=_em014_eqs,
+    output_units={'C_per_m': 'F/m', 'L_per_m': 'H/m', 'E_pulse': 'J'},
+    pitfalls="Swapping the two: C' = 1/(Z0 v) but L' = Z0/v. Taking v as the speed of light "
+             "when the line states a slower speed (a dielectric-filled coax).",
+    must_be_positive=['C_per_m', 'L_per_m', 'E_pulse'],
+    verify_fn=_em014_verify,
+)
+
+
+def _em015_eqs(k):
+    # Long solenoid: B = mu0 N I / l inside, flux through each turn B pi r^2, and
+    # L = N Phi / I = mu0 N^2 pi r^2 / l. End effects ignored, so l >> r is required.
+    L = S('L_self')
+    return _subs_inputs(k, ('mu_0', 'N_turns', 'l_coil', 'r_coil'), lambda mu0, N, l, r: [
+        sp.Eq(L, mu0 * N**2 * sp.pi * r**2 / l)])
+
+
+def _em015_verify(knowns, solved):
+    # Independent route: magnetic energy. Drive a test current I = 1 A; the field
+    # B = mu0 N I / l fills the volume pi r^2 l with energy density B^2/(2 mu0), and the
+    # stored energy must equal (1/2) L I^2.
+    mu0, N, l, r = knowns['mu_0'], knowns['N_turns'], knowns['l_coil'], knowns['r_coil']
+    I = 1.0
+    B = mu0 * N * I / l
+    U = B**2 / (2 * mu0) * math.pi * r**2 * l
+    L_energy = 2 * U / I**2
+    ok = abs(L_energy - solved['L_self']) <= 1e-9 * abs(L_energy)
+    return ok, f"field energy B^2/(2 mu0) x volume gives L = 2U/I^2 = {L_energy:.6g} H vs {solved['L_self']:.6g} H"
+
+
+EM015 = FormulaCard(
+    id="EM-IND-SOLENOID", name="Self-inductance of a long solenoid",
+    topic="E&M", subtopic="Induction",
+    applicability="LONG air-core solenoid (length much greater than radius; edge effects "
+                  "ignored), N_turns turns wound uniformly over length l_coil, radius r_coil. "
+                  "Not for a short coil, a toroid, an iron core, or mutual inductance.",
+    required_knowns=['mu_0', 'N_turns', 'l_coil', 'r_coil'],
+    solves_for=['L_self'],
+    build_equations=_em015_eqs,
+    output_units={'L_self': 'H'},
+    pitfalls="Using N instead of N^2 (the turns both make the field and link the flux); "
+             "using the diameter as r.",
+    must_be_positive=['L_self'],
+    verify_fn=_em015_verify,
+)
+
 EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009,
-            EM010, EM011, EM012, EM013]
+            EM010, EM011, EM012, EM013, EM014, EM015]
 
 WAVE_CARDS = []
 
@@ -980,8 +1087,136 @@ WAVE011 = FormulaCard(
     verify_fn=_wave011_verify,
 )
 
+# DEV-split cards (2026-12-10); see eval/dev_gap_analysis.md.
+
+def _wave012_eqs(k):
+    # String fixed at both ends in its n-th harmonic: lambda_n = 2L/n, v = f lambda_n, and
+    # the speed on a string under tension is v = sqrt(T/mu). So T = mu (2 L f / n)^2.
+    # If the tension comes from a hanging weight over a pulley (Melde's set-up), T = m g.
+    T, m = S('T_string'), S('m_hang')
+    return _subs_inputs(k, ('L_string', 'n_harmonic', 'f', 'mu_linear', 'g'),
+                        lambda L, n, f, mu, g: [sp.Eq(T, mu * (2 * L * f / n)**2),
+                                                sp.Eq(m, T / g)])
+
+
+def _wave012_verify(knowns, solved):
+    # Independent route: run the string forwards. With the solved tension the wave speed is
+    # sqrt(T/mu), and the n-th harmonic n v/(2L) must give back the stated frequency; the
+    # hanging weight m g must give back that tension.
+    L, n, f, mu, g = (knowns['L_string'], knowns['n_harmonic'], knowns['f'],
+                      knowns['mu_linear'], knowns['g'])
+    v = math.sqrt(solved['T_string'] / mu)
+    f_back = n * v / (2 * L)
+    T_back = solved['m_hang'] * g
+    ok = (abs(f_back - f) <= 1e-9 * abs(f)
+          and abs(T_back - solved['T_string']) <= 1e-9 * abs(solved['T_string']))
+    return ok, (f"v = sqrt(T/mu) = {v:.6g} m/s gives f_n = n v/(2L) = {f_back:.6g} Hz vs "
+                f"stated {f:.6g} Hz; m g = {T_back:.6g} N")
+
+
+WAVE012 = FormulaCard(
+    id="WAVE-STRING-TENSION", name="Tension (or hanging mass) for a string's standing wave",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="String held at BOTH ends (a node at each end, e.g. a tuning-fork end "
+                  "treated as a node and a pulley), linear density mu_linear, vibrating in its "
+                  "n-th harmonic at frequency f; n = number of loops (antinodes). Gives the "
+                  "tension, and the hanging mass m_hang = T/g if a weight over a pulley "
+                  "supplies it. Not for a string with a free end.",
+    required_knowns=['L_string', 'n_harmonic', 'f', 'mu_linear', 'g'],
+    solves_for=['T_string', 'm_hang'],
+    build_equations=_wave012_eqs,
+    output_units={'T_string': 'N', 'm_hang': 'kg'},
+    pitfalls="Forgetting to square (T goes as v^2); taking lambda = L instead of 2L/n; "
+             "linear density in g/cm or g/m not converted to kg/m.",
+    must_be_positive=['T_string', 'm_hang'],
+    verify_fn=_wave012_verify,
+)
+
+
+def _wave013_eqs(k):
+    # Plane sinusoidal wave in a tube: intensity is average energy density times speed,
+    # I = u_avg v; the energy density at a point swings between 0 and 2 u_avg (it goes as
+    # sin^2). Energy in one wavelength of the tube: u_avg x cross-section x lambda.
+    ua, um, El = S('u_avg'), S('u_max'), S('E_lambda')
+    return _subs_inputs(k, ('I_wave', 'v_wave', 'f', 'd_tube'), lambda I, v, f, d: [
+        sp.Eq(ua, I / v), sp.Eq(um, 2 * I / v),
+        sp.Eq(El, (I / v) * sp.pi * d**2 / 4 * (v / f))])
+
+
+def _wave013_verify(knowns, solved):
+    # Independent routes. (1) Energy per wavelength as POWER x PERIOD: the power through
+    # the tube is I x area, and one wavelength passes a point in one period 1/f.
+    # (2) Average the profile u_max sin^2(kx) over one full period of sin^2 numerically
+    # (midpoint sum); it must give u_avg.
+    I, v, f, d = knowns['I_wave'], knowns['v_wave'], knowns['f'], knowns['d_tube']
+    e_power = I * math.pi * d**2 / 4 / f
+    n = 1000
+    u_mean = sum(solved['u_max'] * math.sin(math.pi * (i + 0.5) / n) ** 2 for i in range(n)) / n
+    tol = 1e-9
+    ok = (abs(e_power - solved['E_lambda']) <= tol * abs(e_power)
+          and abs(u_mean - solved['u_avg']) <= tol * abs(solved['u_avg']))
+    return ok, (f"power x period = {e_power:.6g} J vs {solved['E_lambda']:.6g} J; mean of "
+                f"u_max sin^2 over a wavelength = {u_mean:.6g} vs u_avg {solved['u_avg']:.6g} J/m^3")
+
+
+WAVE013 = FormulaCard(
+    id="WAVE-TUBE-ENERGY", name="Energy density of a sinusoidal wave in a tube",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="PLANE sinusoidal (e.g. sound) wave travelling along a tube of diameter "
+                  "d_tube, with intensity I_wave (power per unit area), speed v_wave and "
+                  "frequency f; no absorption. Gives the average and maximum energy density "
+                  "and the energy in one wavelength of the tube (between two neighbouring "
+                  "surfaces vibrating in phase). Not for a spreading spherical wave.",
+    required_knowns=['I_wave', 'v_wave', 'f', 'd_tube'],
+    solves_for=['u_avg', 'u_max', 'E_lambda'],
+    build_equations=_wave013_eqs,
+    output_units={'u_avg': 'J/m^3', 'u_max': 'J/m^3', 'E_lambda': 'J'},
+    pitfalls="Reporting the maximum energy density as the average (they differ by 2); using "
+             "the diameter as the radius in the cross-section.",
+    must_be_positive=['u_avg', 'u_max', 'E_lambda'],
+    verify_fn=_wave013_verify,
+)
+
+
+def _wave014_eqs(k):
+    # Weakly damped oscillator: stored energy decays as E = E0 exp(-omega t / Q), with
+    # omega = 2 pi f. So Q = 2 pi f t / ln(E0/E) = -2 pi f t / ln(energy_fraction).
+    Qf = S('Q_factor')
+    return _subs_inputs(k, ('f', 't_decay', 'energy_fraction'), lambda f, t, frac: [
+        sp.Eq(Qf, -2 * sp.pi * f * t / sp.log(frac))])
+
+
+def _wave014_verify(knowns, solved):
+    # Independent route through the AMPLITUDE, the quantity a damped-oscillator solution
+    # gives directly: the envelope falls as exp(-omega t / (2Q)), and energy goes as
+    # amplitude squared, so (A/A0)^2 must equal the stated energy fraction. This catches the
+    # classic factor-of-2 slip between amplitude and energy decay.
+    f, t, frac = knowns['f'], knowns['t_decay'], knowns['energy_fraction']
+    amp = math.exp(-2 * math.pi * f * t / (2 * solved['Q_factor']))
+    ok = abs(amp**2 - frac) <= 1e-9 * max(frac, 1e-300)
+    return ok, f"envelope (A/A0)^2 after t = {amp**2:.9g} vs stated energy fraction {frac:.9g}"
+
+
+WAVE014 = FormulaCard(
+    id="SHM-Q-ENERGY-DECAY", name="Quality factor from the decay of stored energy",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Weakly damped free oscillator (string, tuning fork, LC circuit) ringing at "
+                  "frequency f; after time t_decay its stored energy is energy_fraction of "
+                  "the start (0 < fraction < 1; 'halves' = 0.5). Uses E = E0 exp(-2 pi f t / Q). "
+                  "If the AMPLITUDE fraction is given instead, square it first.",
+    required_knowns=['f', 't_decay', 'energy_fraction'],
+    solves_for=['Q_factor'],
+    build_equations=_wave014_eqs,
+    output_units={'Q_factor': 'dimensionless'},
+    pitfalls="Treating an amplitude ratio as an energy ratio (energy goes as amplitude "
+             "squared); using f instead of omega = 2 pi f.",
+    must_be_positive=['Q_factor'],
+    verify_fn=_wave014_verify,
+)
+
 WAVE_CARDS = [WAVE001, WAVE002, WAVE003, WAVE004, WAVE005,
-              WAVE006, WAVE007, WAVE008, WAVE009, WAVE010, WAVE011]
+              WAVE006, WAVE007, WAVE008, WAVE009, WAVE010, WAVE011,
+              WAVE012, WAVE013, WAVE014]
 
 THERMO_CARDS = []
 

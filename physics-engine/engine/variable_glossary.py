@@ -204,6 +204,45 @@ GLOSSARY = {
     "L_string":  dict(desc="length of a string FIXED AT BOTH ENDS (violin, guitar, piano "
                            "wire). Not a pipe length", unit="m",
                       aliases=["string_length", "length_of_string", "L_str"]),
+    # String tension / hanging mass (WAVE-STRING-TENSION). Not `T` (tension OR period
+    # elsewhere) and not `m` (the single object's mass): the hanging weight is a new name.
+    "mu_linear": dict(desc="LINEAR mass density of a string, mass per unit length (kg/m; "
+                           "convert g/cm and g/m)", unit="kg/m",
+                      aliases=["linear_density", "linear_mass_density", "mass_per_length",
+                               "eta_linear"]),
+    "T_string":  dict(desc="TENSION in a vibrating string (ASKED FOR)", unit="N",
+                      aliases=["tension_in_string", "string_tension_force"]),
+    "m_hang":    dict(desc="mass of the weight hanging over a pulley that tensions a string "
+                           "(ASKED FOR)", unit="kg",
+                      aliases=["hanging_mass", "suspended_mass", "mass_of_weight"]),
+    # Wave energy in a tube (WAVE-TUBE-ENERGY).
+    "I_wave":    dict(desc="wave INTENSITY, average power per unit area (W/m^2 = J/(m^2 s)). "
+                           "Not a current", unit="W/m^2",
+                      aliases=["intensity", "wave_intensity", "sound_intensity"]),
+    "v_wave":    dict(desc="propagation speed of a wave along a tube or a transmission line",
+                      unit="m/s",
+                      aliases=["wave_speed", "propagation_speed", "phase_velocity", "v_line"]),
+    "d_tube":    dict(desc="DIAMETER of the tube a plane wave travels along", unit="m",
+                      aliases=["tube_diameter", "pipe_diameter", "diameter_of_tube"]),
+    "u_avg":     dict(desc="AVERAGE energy density of a wave", unit="J/m^3",
+                      aliases=["average_energy_density", "mean_energy_density", "w_avg"]),
+    "u_max":     dict(desc="MAXIMUM energy density of a sinusoidal wave (twice the average)",
+                      unit="J/m^3",
+                      aliases=["maximum_energy_density", "peak_energy_density", "w_max"]),
+    "E_lambda":  dict(desc="wave energy contained in ONE WAVELENGTH of a tube (between two "
+                           "neighbouring surfaces vibrating in phase)", unit="J",
+                      aliases=["energy_per_wavelength", "energy_in_one_wavelength"]),
+    # Quality factor (SHM-Q-ENERGY-DECAY). Not `Q` (heat / source charge elsewhere).
+    "t_decay":   dict(desc="time over which an oscillator's stored energy falls to "
+                           "energy_fraction of its start", unit="s",
+                      aliases=["decay_time", "ring_down_time"]),
+    "energy_fraction": dict(desc="stored energy remaining after t_decay as a FRACTION of the "
+                                 "start, between 0 and 1 ('halves' = 0.5). An amplitude "
+                                 "fraction must be squared first", unit="dimensionless",
+                            aliases=["energy_ratio", "fraction_of_energy_remaining"]),
+    "Q_factor":  dict(desc="quality factor Q of an oscillator (ASKED FOR). Not heat or charge",
+                      unit="dimensionless",
+                      aliases=["quality_factor", "Q_value", "q_factor"]),
     "n_harmonic": dict(desc="harmonic number. Open pipe: any integer. Closed pipe: ODD only",
                        unit="dimensionless",
                        aliases=["harmonic", "harmonic_number", "mode_number"]),
@@ -335,7 +374,32 @@ GLOSSARY = {
                      unit="ohm",
                      aliases=["dc_resistance", "R_ohm", "R_box", "resistance_from_V_and_I"]),
 
+    # Lossless transmission line (EM-TLINE-LOSSLESS). Per-metre outputs take new names:
+    # `C` is the RC card's capacitance INPUT and `L` a wire length.
+    "Z0":       dict(desc="characteristic impedance of a transmission line", unit="ohm",
+                     aliases=["characteristic_impedance", "Z_0", "line_impedance"]),
+    "V_pulse":  dict(desc="voltage AMPLITUDE of a pulse travelling on a transmission line",
+                     unit="V", aliases=["pulse_amplitude", "pulse_voltage"]),
+    "t_pulse":  dict(desc="DURATION of a pulse travelling on a transmission line", unit="s",
+                     aliases=["pulse_duration", "pulse_width", "pulse_length_time"]),
+    "C_per_m":  dict(desc="capacitance PER METRE of a transmission line (ASKED FOR)", unit="F/m",
+                     aliases=["capacitance_per_length", "capacitance_per_meter", "C_prime"]),
+    "L_per_m":  dict(desc="inductance PER METRE of a transmission line (ASKED FOR)", unit="H/m",
+                     aliases=["inductance_per_length", "inductance_per_meter", "L_prime"]),
+    "E_pulse":  dict(desc="energy carried by a pulse on a transmission line (ASKED FOR)",
+                     unit="J", aliases=["pulse_energy", "energy_of_pulse"]),
+
     # --- magnetism / induction
+    # Long solenoid (EM-IND-SOLENOID). Not `L` (wire length) or `R`/`r`; no bare "N" alias,
+    # which reads as newtons or as a particle count.
+    "N_turns":  dict(desc="NUMBER of turns of a coil", unit="dimensionless",
+                     aliases=["number_of_turns", "turns", "num_turns", "N_coil"]),
+    "l_coil":   dict(desc="LENGTH of a solenoid along its axis", unit="m",
+                     aliases=["solenoid_length", "coil_length", "length_of_solenoid"]),
+    "r_coil":   dict(desc="RADIUS of a solenoid's turns (half the diameter)", unit="m",
+                     aliases=["solenoid_radius", "coil_radius", "radius_of_solenoid"]),
+    "L_self":   dict(desc="SELF-inductance of a coil (ASKED FOR)", unit="H",
+                     aliases=["self_inductance", "inductance", "L_inductance"]),
     "B":        dict(desc="magnetic field magnitude", unit="T",
                      aliases=["magnetic_field", "B_field", "flux_density"]),
     "q":        dict(desc="charge of the moving particle", unit="C",
