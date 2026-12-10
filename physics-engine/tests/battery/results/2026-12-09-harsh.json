@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "test_version": "2026-12-08.1",
+  "run_date": "2026-12-09",
+  "app": "https://physics-engine-hr0x.onrender.com/app",
+  "app_build": "live commits: 406e4da for V001 to V011 (until 3:47 PM on 9 Dec); 64087bc for V013 to V016 (3:47 PM to about 4:25 PM); 5667683 from about 4:25 PM for the V006 and V009 re-runs and F002, F006 to F009. F005 ran on staging (build not recorded).",
+  "method": "manual",
+  "runner": "Harsh Gujarati",
+  "browser": "Microsoft Edge on Windows 11 (add the version)",
+  "account": "admin (Dashboard and Problem logs buttons are visible)",
+  "scope": "Cases V001 to V016 (invalid inputs and edge cases) and F001 to F009 (failure and recovery)",
+  "counts": {
+    "pass": 17,
+    "fail": 4,
+    "error": 1,
+    "blocked": 0,
+    "not_run": 3
+  },
+  "results": [
+    {
+      "case_id": "V001",
+      "status": "pass",
+      "observed": "Solve was disabled (greyed out) with an empty box; counter read 0 / 1500.",
+      "evidence": "screenshots/2026-12-09/V001.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V002",
+      "status": "pass",
+      "observed": "Counter read '1 character over the limit' (singular, correct); Solve was disabled.",
+      "evidence": "screenshots/2026-12-09/V002.png",
+      "notes": "The wording bug predicted in the case notes is already fixed on the live build."
+    },
+    {
+      "case_id": "V003",
+      "status": "pass",
+      "observed": "Needs review badge; answer shown (v = 30, s = 180); the explanation said no unit was given for a and t, so SI units were assumed.",
+      "evidence": "screenshots/2026-12-09/V003.png",
+      "notes": "Ran on live 5667683 (contains Atharva's engine change cf51a31). Replaces the earlier blocked note, which was wrong because I had checked before fetching."
+    },
+    {
+      "case_id": "V004",
+      "status": "fail",
+      "observed": "Verified badge with a = 1.96 and T = 47.04 for 'mass -4 kg and 6 kg'; the diagram showed m1 = 4 kg, so the negative sign was dropped. No Needs review badge and no message about a negative mass.",
+      "evidence": "screenshots/2026-12-09/V004.png",
+      "notes": "Expected: Needs review, mass (m1 = -4) cannot be negative. Ran on live 5667683 (contains Atharva's engine change cf51a31, which did work for V003). Screenshot V004.png (the diagram labels m1 = 4 kg). The 'Read from your problem' list was not captured."
+    },
+    {
+      "case_id": "V005",
+      "status": "fail",
+      "observed": "Verified badge with v = 30 and s = 180 for 'for -12 s'; the diagram ran to 12 s, so the negative sign was dropped. No Needs review badge and no message about a negative time.",
+      "evidence": "screenshots/2026-12-09/V005.png",
+      "notes": "Expected: Needs review, time (t = -12) cannot be negative. Same cause as V004: the minus sign is lost when the problem is read. Ran on live 5667683 (contains Atharva's engine change cf51a31). Screenshot V005.png (the diagram runs to 12 s). The 'Read from your problem' list was not captured."
+    },
+    {
+      "case_id": "V006",
+      "status": "pass",
+      "observed": "Verified; v = 0 and s = 0 (units not shown on the page).",
+      "evidence": "screenshots/2026-12-09/V006.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V007",
+      "status": "pass",
+      "observed": "Verified; t_flight 5.102, h_max 31.888, range 0 (units not shown on the page).",
+      "evidence": "screenshots/2026-12-09/V007.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V008",
+      "status": "pass",
+      "observed": "Verified; v = 300 m/s and s = 18000 m; time read as 2 minutes (120 s); diagram agrees.",
+      "evidence": "screenshots/2026-12-09/V008.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V009",
+      "status": "fail",
+      "observed": "Unverified; no deceleration value shown (same result on 406e4da and on 64087bc after the 3:47 PM deploy). Page read v0 (72 km/h), v (to rest) and t (5 s), then said the verified formula library does not cover the problem (coverage gap logged). The km/h conversion was not exercised.",
+      "evidence": "screenshots/2026-12-09/V009.png",
+      "notes": "Expected 4 m/s^2. Repeats on the current build; only V009.png (406e4da) was saved, the screenshot of the 64087bc re-run was not."
+    },
+    {
+      "case_id": "V010",
+      "status": "pass",
+      "observed": "Unverified badge, no numbers; message said the problem is outside what the engine can check.",
+      "evidence": "screenshots/2026-12-09/V010.png",
+      "notes": "Wording note: the page calls it a formula-library coverage gap instead of saying it is not a physics question."
+    },
+    {
+      "case_id": "V011",
+      "status": "pass",
+      "observed": "Verified; Q_heat = 66800 (that is 66.8 kJ; unit not shown on the page); read m = 0.2 kg, L = 334 kJ/kg.",
+      "evidence": "screenshots/2026-12-09/V011.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V012",
+      "status": "pass",
+      "observed": "Needs review badge; answer v = 5e8 m/s shown; the explanation said it is not marked verified because v would be faster than light, so classical formulas don't apply.",
+      "evidence": "screenshots/2026-12-09/V012.png",
+      "notes": "Ran on live 5667683 (contains Atharva's engine change cf51a31)."
+    },
+    {
+      "case_id": "V013",
+      "status": "pass",
+      "observed": "Acceleration box showed 'Enter a number, like 9.8 or -1.5e3.' and took focus; Network list stayed empty after pressing Check my answers.",
+      "evidence": "screenshots/2026-12-09/V013.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V014",
+      "status": "pass",
+      "observed": "Message read 'Enter only the number. The unit is already set: m/s^2.'; the answer was not graded.",
+      "evidence": "screenshots/2026-12-09/V014.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V015",
+      "status": "pass",
+      "observed": "Empty acceleration box showed 'Enter a number.' and took focus; the form was not sent.",
+      "evidence": "screenshots/2026-12-09/V015.png",
+      "notes": ""
+    },
+    {
+      "case_id": "V016",
+      "status": "pass",
+      "observed": "Acceleration box showed 'That number is too large.'; nothing was sent and the page did not break.",
+      "evidence": "screenshots/2026-12-09/V016.png",
+      "notes": ""
+    },
+    {
+      "case_id": "F001",
+      "status": "not_run",
+      "observed": null,
+      "evidence": null,
+      "notes": "Mocked case: needs a Playwright route mock and can't be forced on the live app."
+    },
+    {
+      "case_id": "F002",
+      "status": "pass",
+      "observed": "Offline: message 'Can't reach the server. Check your connection and try again.' with a Try again button; problem text kept. After going back online, Try again returned Verified v = 30, s = 180.",
+      "evidence": "screenshots/2026-12-09/F002.png",
+      "notes": "Network list showed two failed solve requests while offline (7 ms and 8 ms); not investigated whether the app retries automatically. Screenshot F002.png (offline); the screenshot after the retry was not saved (the answer appeared: Verified, v = 30, s = 180)."
+    },
+    {
+      "case_id": "F003",
+      "status": "not_run",
+      "observed": null,
+      "evidence": null,
+      "notes": "Mocked case: needs a Playwright route mock and can't be forced on the live app."
+    },
+    {
+      "case_id": "F004",
+      "status": "not_run",
+      "observed": null,
+      "evidence": null,
+      "notes": "Mocked case: needs a Playwright route mock and can't be forced on the live app."
+    },
+    {
+      "case_id": "F005",
+      "status": "pass",
+      "observed": "Ran on staging, because the monitor keeps live awake. After hours idle the server restarted (Render log: process start 9:25:59 PM, listening 9:26:13 PM, POST /solve 200 at 9:26:18 PM). I saw the 'Still working' notice; the answer arrived Verified, v = 30, s = 180, in roughly 10 to 25 seconds (my estimate was 10; the log suggests up to about 25).",
+      "evidence": "screenshots/2026-12-09/F005.png",
+      "notes": "No screenshot of the notice itself was captured. Staging build commit not recorded; startup line shows tag model gemini-3.5-flash-lite. Screenshots F005.png (result) and F005_log.png (Render log)."
+    },
+    {
+      "case_id": "F006",
+      "status": "fail",
+      "observed": "Session ended in another window; pressing Solve took me straight to the sign-in page with no 'Your session has ended. Sign in again.' message. After signing in, the problem box was empty (text lost).",
+      "evidence": "screenshots/2026-12-09/F006.png",
+      "notes": "Both parts of the case fail. Screenshot F006.png (sign-in page); the empty problem box after signing in was not captured. Note: signing out in a second tab of the same browser also signs the first tab out immediately, so the session was ended with a private window instead."
+    },
+    {
+      "case_id": "F007",
+      "status": "pass",
+      "observed": "Offline: 'Can't reach the server' message with Try again; both typed answers (1.96 and 47.04) stayed in their boxes. Back online, Check my answers graded them: Verified, Correct, both rows Right.",
+      "evidence": "screenshots/2026-12-09/F007.png",
+      "notes": "Minor UI issue: two stale 'Can't reach the server' banners stayed on screen above the correct result. Screenshots F007.png and F007_retry.png."
+    },
+    {
+      "case_id": "F008",
+      "status": "error",
+      "observed": "As a guest on live, the first Solve failed with HTTP 503 in 429 ms ('The engine couldn't finish this problem'); the 3-problem limit could not be exercised.",
+      "evidence": "screenshots/2026-12-09/F008.png",
+      "notes": "Cause seen in the Render log on 7 Dec: live has no SUPABASE_SECRET_KEY, so the guest check fails closed with a 503. Pasted text had one extra apostrophe (153 characters), not relevant to the failure. To be re-run on staging, which has the key."
+    },
+    {
+      "case_id": "F009",
+      "status": "pass",
+      "observed": "Double-click on Solve sent one request (Network list shows a single solve, 200, 1.66 s); one result shown, Verified, v = 30 and s = 180.",
+      "evidence": "screenshots/2026-12-09/F009.png",
+      "notes": "The 'Working on it' message was not captured (screenshot taken after the result)."
+    }
+  ],
+  "status_meanings": {
+    "pass": "The observed result matches the case's pass_if.",
+    "fail": "The app gave a result, and it doesn't match pass_if (wrong value, wrong message, lost work).",
+    "error": "The app couldn't complete the step at all (crash, 'The engine couldn't finish this problem').",
+    "blocked": "The case couldn't be run for a reason outside the app (no admin account, reduced-motion setting, needs_decision not settled).",
+    "not_run": "Not attempted in this run."
+  }
+}
