@@ -253,7 +253,7 @@ def review_reasons(solution, parsed):
         reasons += sanity.problems(card, parsed, solution.get("final_answer"))
     blockers = grounding_blockers(solution, parsed.get("grounding"))
     if blockers:
-        reasons.append(reason_text(blockers))
+        reasons.append(reason_text(blockers, parsed.get("grounding")))
     return reasons
 
 
@@ -362,7 +362,7 @@ class PhysicsEngineMode:
                 explanation=("More than one physical principle fits what was given, and they "
                              "disagree. Each result below is computed correctly; choosing "
                              "between them needs the problem's context."
-                             + (" Also check the setup: " + reason_text(blockers) + "."
+                             + (" Also check the setup: " + reason_text(blockers, grounding) + "."
                                 if blockers else "")),
                 sources=parsed["sources"],
                 grounding=grounding,

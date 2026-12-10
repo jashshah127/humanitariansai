@@ -341,8 +341,8 @@ _NOT_GRADABLE = {
 }
 
 
-def _ungrounded_reason(names):
-    return _NOT_GRADABLE["ungrounded"].format(reason=reason_text(names))
+def _ungrounded_reason(names, grounding=None):
+    return _NOT_GRADABLE["ungrounded"].format(reason=reason_text(names, grounding))
 
 
 # Units for the constants the parser injects (they are not in GLOSSARY).
@@ -399,7 +399,7 @@ def api_parse(body):
     if blockers:
         # A value the card uses isn't written in the problem (V-05): the reference may be
         # for different numbers, so grading against it could mark the student wrong.
-        return no("ungrounded", _ungrounded_reason(blockers))
+        return no("ungrounded", _ungrounded_reason(blockers, grounding))
     if not all(_is_number(v) for v in parsed["knowns"].values()):
         return no("symbolic")
 
@@ -495,7 +495,7 @@ def api_grade(body):
     blockers = grounding_blockers(solution, grounding) if solution is not None else []
     if blockers:
         r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
-                        feedback=_ungrounded_reason(blockers), confidence="none")
+                        feedback=_ungrounded_reason(blockers, grounding), confidence="none")
     else:
         r = grade("web", query, parsed["knowns"], parsed["unknowns"],
                   answer, None, parsed.get("topic_hint"))

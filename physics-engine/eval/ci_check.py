@@ -1747,6 +1747,22 @@ def odd_angle_rules():
     return True, f"37 deg projectile and 13 deg incline (OpenStax 6.14) solve in {took:.2f} s"
 
 
+def sign_message_rules():
+    """The Needs review message names a dropped minus sign (battery V004), in solve mode."""
+    import json as _json
+    from physics_mode import PhysicsEngineMode
+    q = ("Two blocks of mass -4 kg and 6 kg hang from a frictionless pulley. "
+         "Find the acceleration and tension.")
+    reply = _json.dumps({"knowns": {"m1": 4, "m2": 6}, "unknowns": ["a", "T"],
+                         "topic_hint": "Mechanics"})
+    r = PhysicsEngineMode(llm=lambda prompt: reply).solve(q, "s1")
+    if r.verification != "needs_review":
+        return False, f"dropped sign not flagged: {r.verification}"
+    if "minus sign before m1" not in (r.explanation or ""):
+        return False, f"message does not name the sign: {r.explanation[-160:]}"
+    return True, "V004 wording: Needs review, message names the minus sign before m1"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -2127,7 +2143,7 @@ def grounding_sign_rules():
         r = run(text, parse, unknowns)
         cases[f"{label} sign dropped -> needs review, answer shown, {name} named"] = (
             (r.verification, r.answer is not None, r.grounding[name].get("code"),
-             f"value used for {name}" in r.explanation),
+             f"minus sign before {name}" in r.explanation),
             ("needs_review", True, "sign_dropped", True))
     for label, text, parse, unknowns, name, what in (
             ("V004", v004, atwood(-4), ["a", "T"], "m1", "mass"),
@@ -2495,6 +2511,7 @@ if __name__ == "__main__":
     check("grounding rules", grounding_rules)
     check("grounding reads words and expressions", grounding_words_rules)
     check("grounding keeps written minus signs", grounding_sign_rules)
+    check("sign message names the quantity", sign_message_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
