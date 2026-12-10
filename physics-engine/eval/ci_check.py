@@ -1914,6 +1914,96 @@ def grounding_words_rules():
                   "expressions, battery P017 + P018 Verified when right, Needs review when not")
 
 
+def grounding_sign_rules():
+    """Battery V004/V005: a minus sign written before a quantity that can't be negative
+    ("mass -4 kg", "for -12 s") must not vanish in the parse. Read as 4 / 12, the value is
+    not grounded ("sign_dropped") so the answer is shown under Needs review naming it;
+    read as -4 / -12, the physical-sense rule (sanity.py) still says why. Ranges,
+    subtraction, exponents, unit powers, dates and hyphenated sizes raise nothing."""
+    import json as _json
+    from grounding import check_grounding, reason_text
+    from physics_mode import PhysicsEngineMode
+
+    def code(text, name, value, source=""):
+        e = check_grounding(text, {name: value}, {name: source}, {})[name]
+        return e.get("code") or e["status"]
+
+    cases = {}
+    for label, text, name, value in (
+            ("ASCII minus", "a mass of -4 kg", "m", 4),
+            ("Unicode minus", "a mass of −4 kg", "m", 4),
+            ("minus word", "a mass of minus 4 kg", "m", 4),
+            ("decimal", "for -4.0 s", "t", 4),
+            ("LaTeX", "$m = -4\\,\\mathrm{kg}$", "m", 4),
+            ("no unit, end of value", "with mu = -0.2.", "mu", 0.2),
+            ("expression", "t = -√3/12 s", "t", 0.14434)):
+        cases[f"dropped sign: {label}"] = (code(text, name, value), "sign_dropped")
+    for label, text, name, value in (
+            ("range 4-6 kg", "a 4-6 kg block", "m", 6),
+            ("spaced range", "blocks of 4 - 6 kg", "m", 6),
+            ("subtraction", "x - 4 = 0 after 4 s", "t", 4),
+            ("x-axis", "along the x-axis for 4 s", "t", 4),
+            ("date", "on 2026-12-09 for 9 s", "t", 9),
+            ("1.5-m rope", "a 1.5-m rope", "L", 1.5),
+            ("3-4-5 triangle", "a 3-4-5 triangle", "L", 4),
+            ("exponent", "a 2 × 10^-3 kg bead", "m", 0.002),
+            ("algebra -200x", "F = -200x N/m", "k", 200),
+            ("charge is a magnitude", "a -3 μC charge", "q1_abs", 3e-6),
+            ("signed quantity", "v = -4 m/s", "v", 4),
+            ("Celsius keeps its sign", "at -10 °C", "T_temp", 263.15),
+            ("also written positive", "-4 kg and 4 kg", "m", 4)):
+        cases[f"no sign flag: {label}"] = (code(text, name, value), "grounded")
+    cases["unit power m s^-1 is not minus one"] = (
+        code("at 3 m s^-1 for 1 s", "t", 1), "grounded")
+    cases["reason names the sign"] = (
+        reason_text(["t"], {"t": {"status": "not_grounded", "code": "sign_dropped"}}),
+        "the problem writes a minus sign before t, but it was read as positive")
+    cases["reason without entries unchanged"] = (
+        reason_text(["t"]), "the value used for t doesn't match any number written in the "
+        "problem")
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    v004 = ("Two blocks of mass -4 kg and 6 kg are connected by a string over a frictionless "
+            "pulley (Atwood machine). Find the acceleration and the tension.")
+    v005 = ("A car starts from rest and accelerates uniformly at 2.5 m/s^2 for -12 s. "
+            "Find the final speed.")
+
+    def atwood(m1):
+        return {"m1": {"value": m1, "source": "mass -4 kg"},
+                "m2": {"value": 6, "source": "6 kg"}}
+
+    def car(t):
+        return {"v0": {"value": 0, "source": "starts from rest"},
+                "a": {"value": 2.5, "source": "accelerates uniformly at 2.5 m/s^2"},
+                "t": {"value": t, "source": "for -12 s"}}
+
+    for label, text, parse, unknowns, name in (("V004", v004, atwood(4), ["a", "T"], "m1"),
+                                               ("V005", v005, car(12), ["v"], "t")):
+        r = run(text, parse, unknowns)
+        cases[f"{label} sign dropped -> needs review, answer shown, {name} named"] = (
+            (r.verification, r.answer is not None, r.grounding[name].get("code"),
+             f"value used for {name}" in r.explanation),
+            ("needs_review", True, "sign_dropped", True))
+    for label, text, parse, unknowns, name, what in (
+            ("V004", v004, atwood(-4), ["a", "T"], "m1", "mass"),
+            ("V005", v005, car(-12), ["v"], "t", "time")):
+        r = run(text, parse, unknowns)
+        cases[f"{label} sign kept -> negative-input review as before"] = (
+            (r.verification, r.grounding[name]["status"],
+             f"the {what} ({name} = " in r.explanation),
+            ("needs_review", "grounded", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: written minus kept or flagged (V004, V005); ranges, "
+                  "subtraction, exponents, dates, magnitudes raise nothing")
+
+
 def grounding_speed():
     """The server does not limit query length, so grounding must stay linear: 100,000
     characters of number-and-unit fragments, and a few nastier shapes, each under 1 s."""
@@ -2262,6 +2352,7 @@ if __name__ == "__main__":
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)
     check("grounding reads words and expressions", grounding_words_rules)
+    check("grounding keeps written minus signs", grounding_sign_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
