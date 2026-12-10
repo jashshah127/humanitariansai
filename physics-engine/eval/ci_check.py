@@ -2178,6 +2178,24 @@ def ampere_unit_rules():
     return True, "'5 A' counts as a unit; 'for', 'and', lowercase 'a' after a number still don't"
 
 
+def gemini_reply_thought_parts():
+    """Thinking models (Gemma 4, newer Gemini) return their reasoning as parts marked
+    "thought": true before the answer. Reading parts[0] handed that reasoning to the JSON
+    parser, and every parse failed (found running DEV on gemma-4-31b-it, 2026-12-10)."""
+    from parse import _reply_text
+    cases = [
+        ([{"text": "Goal: parse...", "thought": True}, {"text": '{"a": 1}'}], '{"a": 1}'),
+        ([{"text": '{"a": 1}'}], '{"a": 1}'),
+        ([{"text": '{"a": '}, {"text": '1}'}], '{"a": 1}'),
+        ([{"text": "only thinking", "thought": True}], "only thinking"),
+    ]
+    for parts, want in cases:
+        got = _reply_text({"candidates": [{"content": {"parts": parts}}]})
+        if got != want:
+            return False, f"reply text from {parts!r} was {got!r}, expected {want!r}"
+    return True, "thought parts skipped; plain and split replies read whole"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -3149,6 +3167,7 @@ if __name__ == "__main__":
     check("grounding rules", grounding_rules)
     check("grounding reads words and expressions", grounding_words_rules)
     check("parser evaluates written expressions", parser_expression_rules)
+    check("model reply skips thought parts", gemini_reply_thought_parts)
     check("grounding keeps written minus signs", grounding_sign_rules)
     check("sign message names the quantity", sign_message_rules)
     check("grounding stays fast on long input", grounding_speed)

@@ -138,6 +138,16 @@ class ClaudeLLM:
 
 
 
+def _reply_text(data):
+    """The answer text of a generateContent reply. Thinking models (Gemma 4, newer
+    Gemini) can return their reasoning as separate parts marked "thought": true, ahead
+    of the answer; taking parts[0] then hands the reasoning to the JSON parser. Thought
+    parts are skipped; if every part is marked as thought, the last one is used."""
+    parts = data["candidates"][0]["content"]["parts"]
+    answer = [p.get("text", "") for p in parts if not p.get("thought")]
+    return "".join(answer) if answer else parts[-1].get("text", "")
+
+
 class GeminiLLM:
     """FREE option. Google AI Studio's free tier needs no credit card and does not
     expire: roughly 1,500 requests/day at 15 RPM on Flash models, which is ample for a
@@ -158,8 +168,9 @@ class GeminiLLM:
     this provider at anything student-linked. Use a paid tier or a local model for that.
     """
 
-    def __init__(self, model="gemini-3.6-flash", min_interval=6.5):
+    def __init__(self, model="gemini-3.6-flash", min_interval=6.5, timeout=180):
         self.model = model
+        self.timeout = timeout             # larger open models (Gemma) can take > 60 s
         self.min_interval = min_interval   # ~9 req/min, under the 10 RPM free-tier floor
         self._last = 0.0
 
@@ -196,9 +207,9 @@ class GeminiLLM:
         })
         for attempt in range(4):
             try:
-                with urllib.request.urlopen(req, timeout=60) as r:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = _json.loads(r.read())
-                return data["candidates"][0]["content"]["parts"][0]["text"]
+                return _reply_text(data)
             except Exception as e:
                 detail = ""
                 if hasattr(e, "read"):
