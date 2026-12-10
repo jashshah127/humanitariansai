@@ -567,9 +567,10 @@ def normalize_name(name):
 def normalize_parse(knowns, unknowns):
     """Normalize a raw LLM parse onto card vocabulary.
 
-    Returns (knowns, unknowns, report) where report records every rename and every
-    name we could not place -- unrecognized names are NOT silently dropped, because a
-    dropped known becomes a mysterious closure gap three stages later."""
+    Returns (knowns, unknowns, report) where report records every rename, every known
+    dropped because it restates a card's assumption, and every name we could not
+    place -- unrecognized names are NOT silently dropped, because a dropped known
+    becomes a mysterious closure gap three stages later."""
     norm_knowns, norm_unknowns = {}, []
     renamed, unrecognized = {}, []
 
@@ -597,7 +598,72 @@ def normalize_parse(knowns, unknowns):
         norm_knowns["V"] = norm_knowns.pop("V0")
         renamed["V0"] = "V"
 
-    return norm_knowns, norm_unknowns, {"renamed": renamed, "unrecognized": unrecognized}
+    # Context renames for reasonable parses that keep the problem's own letters (battery
+    # alternatives, tests/battery/OFFLINE.md). Each one fires only on an unknown that no
+    # card can produce under its old name, so no problem that routes today can route
+    # differently. normalize_parse() never sees the problem text, so each condition is
+    # on the parse alone and is kept as narrow as the card it leads to.
+    given = set(norm_knowns) - set(CONSTANTS)
+    dropped = {}  # name -> value, for knowns that restate a card's own assumption
+
+    # P020: "radius R, potential V, find the charge Q". No card outputs Q (it is an INPUT
+    # of the point-field and Gauss cards), so an asked Q is a dead end today. Fires only
+    # when R and V are the ONLY given quantities: the Gauss card's problems give Q, r_in
+    # and r_out; a capacitor's charge needs C; a thermo problem with volume V has P, n,
+    # T... V must be the parse's own letter V: one reached from V0, "voltage" or
+    # "battery_voltage" is a circuit's source, and R from "resistance" is a resistor.
+    # And never when R is the gas constant 8.314 (a thermo parse writing R itself).
+    raw_given = {n.strip() for n in knowns if normalize_name(n)[0] not in CONSTANTS}
+    if ("Q" in norm_unknowns and given == {"R", "V"}
+            and raw_given <= {"R", "radius", "sphere_radius", "V"}
+            and not _near(norm_knowns["R"], CONSTANTS_GAS_R)):
+        for old, new in (("R", "R_sphere"), ("V", "V_surface")):
+            norm_knowns[new] = norm_knowns.pop(old)
+            renamed[old] = new
+        norm_unknowns = ["Q_sphere" if u == "Q" else u for u in norm_unknowns]
+        renamed["Q"] = "Q_sphere"
+
+    # P023: "connected to a battery V, current I, find the resistor R". No card outputs R
+    # (it is the radius or resistance INPUT of the torque, Gauss, RC and escape cards).
+    # Fires only when V and I are the ONLY given quantities: no capacitance (RC card), no
+    # R1..R3 (series-parallel card), no inductance or frequency (an AC impedance is not
+    # V/I of a resistor), and R itself not given. Not when the asked name was "radius".
+    asked_r = {u.strip() for u in unknowns if normalize_name(u)[0] == "R"}
+    if ("R" in norm_unknowns and given == {"V", "I"}
+            and not asked_r & {"radius", "disk_radius", "sphere_radius"}):
+        norm_unknowns = ["R_dc" if u == "R" else u for u in norm_unknowns]
+        renamed["R"] = "R_dc"
+
+    # P018: wave speed on a string asked as v_wave. v_wave is only ever an INPUT (tube,
+    # transmission line, point source); the string card answers v. L_string appears on
+    # string cards only, so it pins the problem to a string fixed at both ends.
+    if "v_wave" in norm_unknowns and "L_string" in given and "v" not in norm_unknowns:
+        norm_unknowns = ["v" if u == "v_wave" else u for u in norm_unknowns]
+        renamed["v_wave"] = "v"
+
+    # P006: "collides with a stationary cart" parsed as v2 = 0. The inelastic card already
+    # assumes the second object starts at rest, so v2 = 0 says nothing new and is dropped.
+    # Any other v2 stays unrecognized: the card would ignore a moving second cart, so that
+    # answer must keep its Needs review badge.
+    v2 = norm_knowns.get("v2")
+    if ("v2" in unrecognized and {"m1", "m2", "v1"} <= given
+            and isinstance(v2, (int, float)) and not isinstance(v2, bool) and v2 == 0):
+        del norm_knowns["v2"]
+        unrecognized.remove("v2")
+        dropped["v2"] = 0
+
+    return norm_knowns, norm_unknowns, {"renamed": renamed, "unrecognized": unrecognized,
+                                        "dropped": dropped}
+
+
+CONSTANTS_GAS_R = 8.314462618  # J/(mol K); only used to refuse R = gas constant above
+
+
+def _near(value, target, rel=1e-3):
+    """True when value is a number within rel of target (symbols and text never are)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return abs(value - target) <= rel * abs(target)
 
 
 def inject_constants(knowns, unknowns=None, cards=None):
@@ -676,6 +742,20 @@ NAMED_OBJECTS = {
         "values": {"v0": 0},  # fill from the book: 0
         "source": "TODO: book title, edition, page",
     },
+    "fundamental": {
+        # Harmonic number of a string or pipe (battery P018): the fundamental is n = 1.
+        # Fills ONLY a missing n_harmonic, never replaces one the parse gave
+        # ("only_if_missing"), and is not found at all when the text names any other
+        # harmonic, an overtone or a mode ("unless"): "third harmonic" or "first
+        # overtone" must never become 1. Nor "fundamental charge/constant/...", which
+        # is not about a harmonic (same exclusions as grounding's harmonic words).
+        "words": ["fundamental"],
+        "unless": r"\b(?:harmonics?|overtones?|modes?|fundamentals)\b"
+                  r"|\bfundamental\s{1,3}(?:charge|constant|unit|force|law|theorem|particle)",
+        "only_if_missing": True,
+        "values": {"n_harmonic": 1},
+        "source": "definition: the fundamental is the first harmonic, n = 1",
+    },
 }
 
 
@@ -684,6 +764,8 @@ def _found_objects(problem_text):
     plural allowed, so 'electronic' does not match 'electron'."""
     found = {}
     for key, obj in NAMED_OBJECTS.items():
+        if obj.get("unless") and re.search(obj["unless"], problem_text, re.IGNORECASE):
+            continue
         for word in obj["words"]:
             m = re.search(rf"\b{re.escape(word)}s?\b", problem_text, re.IGNORECASE)
             if m:
@@ -720,6 +802,8 @@ def inject_named_objects(problem_text, knowns, unknowns, cards, sources=None):
         offers = [k for k in found if name in NAMED_OBJECTS[k]["values"]]
         if not offers:
             continue
+        if name in knowns and any(NAMED_OBJECTS[k].get("only_if_missing") for k in offers):
+            continue  # this object only fills a gap; a parsed value always stays
         if name in knowns and re.search(r"\d", sources.get(name) or ""):
             continue  # stated in the problem; keep it
         if len(offers) > 1:

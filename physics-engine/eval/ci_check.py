@@ -2896,6 +2896,135 @@ def battery_offline_rules():
     return True, detail
 
 
+# Alternative parses that the context rules in variable_glossary.normalize_parse() and the
+# "fundamental" named object bring to the right card. P017.alt1 (t1) is left out on
+# purpose: see tests/battery/OFFLINE.md.
+ALT_PARSES_FIXED = ["P006.alt1", "P018.alt1", "P018.alt2", "P020.alt1", "P023.alt1"]
+
+
+def alt_parse_naming_rules():
+    """Reasonable alternative parses reach the card (the problem's own letters R, V, Q;
+    an asked R on DC; v_wave on a string; "fundamental" left as a word; v2 = 0 for a
+    stationary cart), and the rules behind them do NOT fire on other topics."""
+    sys.path.insert(0, HERE)
+    import battery_offline
+    from variable_glossary import normalize_parse, inject_named_objects, _found_objects
+    from formula_kb import ALL_CARDS
+
+    _, alt_rows, errors = battery_offline.run(alternatives=True)
+    if errors:
+        return False, f"fixture errors: {errors}"
+    by_id = {r["id"]: r for r in alt_rows}
+    cases = {}
+    for alt in ALT_PARSES_FIXED:
+        r = by_id.get(alt)
+        cases[f"{alt} passes"] = ((r or {}).get("passed"), True)
+        if r and not r["passed"]:
+            cases[f"{alt} passes"] = (f"{r['category']}: {r['reason']}", True)
+
+    def solve(question, knowns, unknowns, topic):
+        parse = {"topic_hint": topic, "unknowns": unknowns,
+                 "knowns": {n: {"value": v, "source": s} for n, (v, s) in knowns.items()}}
+        d, trace = battery_offline.solve(question, parse)
+        return (d["verification"], (trace.get("retrieve") or {}).get("matched"),
+                {k: round(v, 6) for k, v in (d.get("answer") or {}).items()
+                 if isinstance(v, (int, float))})
+
+    def norm(knowns, unknowns):
+        k, u, rep = normalize_parse(dict(knowns), list(unknowns))
+        return sorted(k), u, rep["unrecognized"]
+
+    # ---- R, V, Q as the sphere's letters: must not fire on Gauss, thermo or circuits.
+    gauss = ("A solid sphere of radius R = 0.1 m carries a charge Q = 2e-9 C spread "
+             "uniformly through its volume. Find the electric field at r = 0.05 m and at "
+             "r = 0.2 m from its centre.")
+    cases["Gauss sphere (R radius, Q given) still routes to the Gauss card"] = (
+        solve(gauss, {"Q": (2e-9, "Q = 2e-9 C"), "R": (0.1, "R = 0.1 m"),
+                      "r_in": (0.05, "r = 0.05 m"), "r_out": (0.2, "r = 0.2 m")},
+              ["E_in", "E_out"], "E&M")[:2],
+        ("verified", "EM-ELEC-GAUSS-SPHERE"))
+    gas = ("2 mol of an ideal gas occupy V = 0.05 m^3 at a pressure of 1.0e5 Pa. Take "
+           "R = 8.314 J/(mol K). Find its temperature.")
+    cases["thermo, V volume: ideal gas card"] = (
+        solve(gas, {"n_moles": (2, "2 mol"), "V": (0.05, "V = 0.05 m^3"),
+                    "P": (1.0e5, "1.0e5 Pa"), "R_gas": (8.314, "R = 8.314 J/(mol K)")},
+              ["T_temp"], "Thermodynamics")[:2],
+        ("verified", "THERMO-IDEAL-GAS"))
+    heat = ("A gas in a 0.01 m^3 cylinder absorbs Q = 500 J of heat while doing 200 J of "
+            "work. Find the change in internal energy.")
+    cases["thermo, V volume and Q_heat: first-law card"] = (
+        solve(heat, {"Q_heat": (500, "Q = 500 J"), "W_work": (200, "200 J"),
+                     "V": (0.01, "0.01 m^3")}, ["delta_U"], "Thermodynamics"),
+        ("verified", "THERMO-FIRST-LAW", {"delta_U": 300.0}))
+    cases["R = gas constant 8.314 with V: Q not renamed"] = (
+        norm({"R": 8.314, "V": 0.05}, ["Q"]), (["R", "V"], ["Q"], []))
+    cases["resistance + V, asked Q: not the sphere"] = (
+        norm({"resistance": 10, "V": 5}, ["Q"]), (["R", "V"], ["Q"], []))
+    cases["V0 (renamed V) + R, asked Q: not the sphere"] = (
+        norm({"V0": 12, "R": 1000}, ["Q"]), (["R", "V"], ["Q"], []))
+    cases["R, V plus C, asked Q: not the sphere"] = (
+        norm({"R": 1000, "V": 12, "C": 1e-6}, ["Q"]), (["C", "R", "V"], ["Q"], []))
+
+    # ---- asked R on DC: not with a resistor network, a capacitor or a radius.
+    cases["R1..R3 network, asked R: stays R"] = (
+        norm({"V": 12, "I": 2, "R1": 4, "R2": 6, "R3": 3}, ["R"]),
+        (["I", "R1", "R2", "R3", "V"], ["R"], []))
+    cases["V, I and C, asked R: stays R"] = (
+        norm({"V": 12, "I": 2, "C": 1e-6}, ["R"]), (["C", "I", "V"], ["R"], []))
+    cases["V, I, asked radius: stays R"] = (
+        norm({"V": 12, "I": 2}, ["radius"]), (["I", "V"], ["R"], []))
+
+    # ---- "fundamental" fills n_harmonic = 1 only when the parse has none and nothing
+    # else in the text names a harmonic, an overtone or a mode.
+    third = ("A guitar string 0.65 m long vibrates in its third harmonic at 660 Hz. Find "
+             "the wave speed on the string.")
+    cases["third harmonic keeps n_harmonic = 3"] = (
+        solve(third, {"L_string": (0.65, "0.65 m"), "f": (660, "660 Hz"),
+                      "n_harmonic": (3, "third harmonic")}, ["v"], "Mechanics"),
+        ("verified", "WAVE-STRING-FIXED", {"v": 286.0, "lambda_": 0.433333}))
+    plain = ("A string 0.5 m long fixed at both ends vibrates at 200 Hz. Find the speed of "
+             "waves on it.")
+    cases["no 'fundamental' in the text: no n_harmonic fill, no card"] = (
+        solve(plain, {"L_string": (0.5, "0.5 m"), "f": (200, "200 Hz")}, ["v"],
+              "Mechanics")[:2], ("unverified", None))
+    mixed = "The fundamental of a 0.5 m string is 100 Hz. Its second harmonic is ..."
+    cases["'fundamental' with another harmonic named: not found"] = (
+        "fundamental" in _found_objects(mixed), False)
+    cases["'fundamental charge': not found"] = (
+        "fundamental" in _found_objects("one fundamental charge e"), False)
+    cases["'fundamental' with an overtone named: not found"] = (
+        "fundamental" in _found_objects("its fundamental and first overtone"), False)
+    k = {"L_string": 0.5, "f": 200, "n_harmonic": 2}
+    _, filled, _, _ = inject_named_objects("A 0.5 m string's fundamental is 200 Hz.", k,
+                                           ["v"], ALL_CARDS, {"n_harmonic": ""})
+    cases["a parsed n_harmonic is never overridden"] = ((k["n_harmonic"], filled), (2, {}))
+
+    # ---- v_wave asked: only renamed on a string.
+    cases["tube wave, asked v_wave: stays v_wave"] = (
+        norm({"I_wave": 10, "d_tube": 0.1, "f": 300}, ["v_wave"]),
+        (["I_wave", "d_tube", "f"], ["v_wave"], []))
+
+    # ---- v2: only a 0 on a collision is dropped.
+    cases["moving second cart v2 = 2 stays unplaced"] = (
+        norm({"m1": 3, "v1": 4, "m2": 5, "v2": 2}, ["vf"]),
+        (["m1", "m2", "v1", "v2"], ["vf"], ["v2"]))
+    cases["v2 = 0 without a collision's knowns stays unplaced"] = (
+        norm({"m": 3, "v2": 0}, ["v"]), (["m", "v2"], ["v"], ["v2"]))
+
+    # ---- t1 is left alone on purpose (no text in normalize_parse; see OFFLINE.md).
+    cases["t1 is not guessed"] = (
+        norm({"theta_deg": 30, "v0": 1.5, "mu": 0.144}, ["t1"]),
+        (["mu", "theta_deg", "v0"], ["t1"], ["t1"]))
+
+    wrong = {name: got for name, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(ALT_PARSES_FIXED)} alternative parses reach the card "
+                  f"({', '.join(ALT_PARSES_FIXED)}); {len(cases) - len(ALT_PARSES_FIXED)} "
+                  "counter-cases unchanged (Gauss R/Q, thermo V/Q_heat, R1..R3, third "
+                  "harmonic, no 'fundamental', moving v2, t1)")
+
+
 def benchmark_scoring_rules():
     """Scoring converts benchmark units to SI and reads degree/percent answers."""
     from answer_match import compare, to_number, Verdict
@@ -3035,6 +3164,7 @@ if __name__ == "__main__":
     check("grade API parses once", grade_api_parses_once)
     check("grounded parse and grade", grounded_parse_and_grade)
     check("battery replays offline", battery_offline_rules)
+    check("alternative parses reach the card", alt_parse_naming_rules)
     print("\nAuth invariants")
     check("Supabase token rules", supabase_token_rules)
     check("server auth paths", server_auth_paths)
