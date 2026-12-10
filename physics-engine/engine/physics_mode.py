@@ -34,7 +34,9 @@ import sympy as sp
 from parse import parse_problem, ParseError
 from pipeline import solve_physics_problem,symbolic_latex
 from event_log import EventLog
+import sanity
 from formula_kb import ALL_CARDS
+from grounding import ungrounded, reason_text
 
 _CARDS_BY_ID = {c.id: c for c in ALL_CARDS}
 
@@ -82,6 +84,9 @@ class PhysicsModeResponse:
     formula_used: Optional[str] = None
     assumptions: list = field(default_factory=list)
     sources: dict = field(default_factory=dict)
+    # Per known: was a model-supplied value actually written in the problem? See
+    # grounding.check_grounding. Names and codes only, never text. None if parsing failed.
+    grounding: Optional[dict] = None
     formula_latex: list = field(default_factory=list)
     general_answer_latex: Optional[dict] = None
     # Which card solved it, and the values it was solved from. Lets the UI draw a
@@ -199,6 +204,30 @@ def _explain(card, solution):
             f"not from language-model arithmetic. Verification: {check_text}.")
 
 
+def _cards_behind(solution):
+    """The card(s) an answer came from: the matched card, or on the ambiguous route every
+    candidate card. None on the no-card route."""
+    retrieve = solution.get("retrieve") or {}
+    route = solution.get("route")
+    if route == "deterministic_script":
+        ids = [retrieve.get("matched")]
+    elif route == "ambiguous_multiple_deterministic_paths":
+        ids = retrieve.get("multiple_matched") or []
+    else:
+        ids = []
+    return [_CARDS_BY_ID[i] for i in ids if i in _CARDS_BY_ID]
+
+
+def grounding_blockers(solution, grounding):
+    """Model-supplied knowns that are not written in the problem AND are used by the
+    card(s) behind the answer, sorted. Only these change a badge or refuse a grade; an
+    ungrounded known no card uses is still reported in `grounding` but changes nothing."""
+    used = set()
+    for card in _cards_behind(solution):
+        used |= set(card.required_knowns)
+    return ungrounded(grounding, used)
+
+
 def review_reasons(solution, parsed):
     """Why a single-card answer must NOT carry the Verified badge, or [] if it may.
 
@@ -207,6 +236,8 @@ def review_reasons(solution, parsed):
        second charge...). A card that ignores them may be answering a different problem:
        benchmark problem 1565 asked for the distance between two launch points, and the
        projectile card answered one ball's range instead.
+    3. A value the card used came from the model but is not written in the problem
+       (V-05): a hallucinated or garbled number, e.g. 1.6e-18 for 1.6 x 10^-19.
     """
     reasons = []
     if solution.get("status") != "solved":
@@ -215,6 +246,14 @@ def review_reasons(solution, parsed):
     if unrecognized:
         reasons.append("the problem mentions quantities the engine could not place: "
                        + ", ".join(str(u) for u in unrecognized))
+    # 3. The problem doesn't make physical sense, or a number came without its unit
+    #    (sanity.py; battery V003, V004, V005, V012).
+    card = _CARDS_BY_ID.get((solution.get("retrieve") or {}).get("matched"))
+    if card is not None:
+        reasons += sanity.problems(card, parsed, solution.get("final_answer"))
+    blockers = grounding_blockers(solution, parsed.get("grounding"))
+    if blockers:
+        reasons.append(reason_text(blockers))
     return reasons
 
 
@@ -255,9 +294,14 @@ class PhysicsEngineMode:
                 latency_ms=elapsed,
             )
 
+        grounding = parsed.get("grounding") or {}
+        # Variable names and reason codes only: never the problem text or a source phrase.
         self.log.emit("parse.completed", problem_id=problem_id,
                       n_knowns=len(parsed["knowns"]), n_unknowns=len(parsed["unknowns"]),
-                      unrecognized=parsed["normalization"]["unrecognized"])
+                      unrecognized=parsed["normalization"]["unrecognized"],
+                      ungrounded=ungrounded(grounding),
+                      grounding_codes={n: e["code"] for n, e in grounding.items()
+                                       if "code" in e})
 
         # ---- Retrieve / Plan / Solve / Verify (unchanged Phase 0 core)
         solution = solve_physics_problem(
@@ -288,6 +332,7 @@ class PhysicsEngineMode:
                 formula_used=card.name,
                 assumptions=solution["plan"]["assumptions"],
                 sources=parsed["sources"],
+                grounding=grounding,
                 formula_latex=symbolic_latex(card),
                 general_answer_latex=solution["solve"].get("symbolic_answer_latex") or None,
                 card_id=card.id, knowns=_json_knowns({k: parsed["knowns"][k] for k in card.required_knowns
@@ -306,6 +351,7 @@ class PhysicsEngineMode:
 
         elif route == "ambiguous_multiple_deterministic_paths":
             cands = solution["solve"]["per_candidate_results"]
+            blockers = grounding_blockers(solution, grounding)
             resp = PhysicsModeResponse(
                 verification=status, badge=badge, needs_llm_completion=needs_llm,
                 candidates=[{
@@ -315,8 +361,11 @@ class PhysicsEngineMode:
                 } for c in cands],
                 explanation=("More than one physical principle fits what was given, and they "
                              "disagree. Each result below is computed correctly; choosing "
-                             "between them needs the problem's context."),
+                             "between them needs the problem's context."
+                             + (" Also check the setup: " + reason_text(blockers) + "."
+                                if blockers else "")),
                 sources=parsed["sources"],
+                grounding=grounding,
                 route=route, latency_ms=elapsed, trace=solution,
             )
 
@@ -329,6 +378,7 @@ class PhysicsEngineMode:
                 explanation=("Nothing in the verified formula library covers this problem yet, "
                              "so it hasn't been symbolically checked. Logged as a coverage gap."),
                 sources=parsed["sources"],
+                grounding=grounding,
                 route=route, latency_ms=elapsed, trace=solution,
             )
 

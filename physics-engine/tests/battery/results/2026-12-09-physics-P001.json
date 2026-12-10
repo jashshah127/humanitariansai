@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "test_version": "2026-12-08.1",
+  "run_date": "2026-12-09",
+  "app": "https://physics-engine-hr0x.onrender.com/app",
+  "app_build": "406e4dabefd2b9d10662ccf80cc3ca073b686214",
+  "method": "playwright",
+  "runner": "frontend/scripts/run-physics.mjs",
+  "browser": "Chromium 159.0.8154.6",
+  "account": "user",
+  "scope": "physics cases P001",
+  "counts": {
+    "pass": 1,
+    "fail": 0,
+    "error": 0,
+    "blocked": 0,
+    "not_run": 0
+  },
+  "results": [
+    {
+      "case_id": "P001",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "v": 30,
+          "s": 180
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Constant-acceleration kinematics (1D). Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P001.png",
+      "ms": 3078,
+      "notes": ""
+    }
+  ]
+}

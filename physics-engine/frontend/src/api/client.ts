@@ -121,6 +121,12 @@ async function request<T>(
         );
       }
     }
+    if (res.status === 503) {
+      // server.py words its 503s for the student ("Guest access can't be checked right
+      // now…"); show that rather than guessing the cause (battery finding, 2026-12-07).
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      throw new ApiError("http", typeof body?.error === "string" ? body.error : httpMessage(503));
+    }
     if (!res.ok) throw new ApiError("http", httpMessage(res.status));
 
     try {

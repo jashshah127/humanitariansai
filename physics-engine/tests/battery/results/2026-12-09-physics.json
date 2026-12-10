@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "test_version": "2026-12-08.1",
+  "run_date": "2026-12-09",
+  "app": "https://physics-engine-hr0x.onrender.com/app",
+  "app_build": "406e4dabefd2b9d10662ccf80cc3ca073b686214",
+  "method": "playwright",
+  "runner": "frontend/scripts/run-physics.mjs",
+  "browser": "Chromium 159.0.8154.6",
+  "account": "user",
+  "scope": "all physics cases",
+  "counts": {
+    "pass": 15,
+    "fail": 8,
+    "error": 0,
+    "blocked": 0,
+    "not_run": 0
+  },
+  "results": [
+    {
+      "case_id": "P001",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "v": 30,
+          "s": 180
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Constant-acceleration kinematics (1D). Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P001.png",
+      "ms": 4888,
+      "notes": ""
+    },
+    {
+      "case_id": "P002",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "t_flight": 3.27952862084969,
+          "h_max": 13.175252269341033,
+          "range": 62.80661690128878
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Projectile motion (equal launch/landing height). Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P002.png",
+      "ms": 9518,
+      "notes": ""
+    },
+    {
+      "case_id": "P003",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "a": 1.9600000000000002,
+          "T": 47.040000000000006
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Atwood machine. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P003.png",
+      "ms": 3313,
+      "notes": ""
+    },
+    {
+      "case_id": "P004",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "a": 3.202590208582501,
+          "v": 5.06169158174024
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Block sliding down incline with kinetic friction. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P004.png",
+      "ms": 4461,
+      "notes": ""
+    },
+    {
+      "case_id": "P005",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "v": 2.3717082451262845
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Spring energy to kinetic energy. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P005.png",
+      "ms": 2538,
+      "notes": ""
+    },
+    {
+      "case_id": "P006",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "vf": 1.5,
+          "dKE": 15
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Perfectly inelastic collision. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P006.png",
+      "ms": 10320,
+      "notes": ""
+    },
+    {
+      "case_id": "P007",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "alpha": 9.6,
+          "omega": 48
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Solid disk under constant torque. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P007.png",
+      "ms": 2049,
+      "notes": ""
+    },
+    {
+      "case_id": "P008",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "v": 7612.697695741381,
+          "T": 5676.7981955932
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Circular satellite orbit. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P008.png",
+      "ms": 4278,
+      "notes": ""
+    },
+    {
+      "case_id": "P009",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "F": 3.3703319198140496
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Coulomb's law. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P009.png",
+      "ms": 7072,
+      "notes": ""
+    },
+    {
+      "case_id": "P010",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "E": 287601.6571574656
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Electric field of a point charge. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P010.png",
+      "ms": 7481,
+      "notes": ""
+    },
+    {
+      "case_id": "P011",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "E_in": 1797510.3572341595,
+          "E_out": 399446.7460520356
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Gauss's law: uniformly charged insulating sphere. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P011.png",
+      "ms": 4786,
+      "notes": ""
+    },
+    {
+      "case_id": "P012",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P012.png",
+      "ms": 9666,
+      "notes": "badge is unverified, not verified; R_eq not shown; I_branch1 not shown; I_branch2 not shown"
+    },
+    {
+      "case_id": "P013",
+      "status": "fail",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "tau": "0.200000000000000",
+          "Vc": "9 - 9*exp(-1)"
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using RC charging, evaluated at t = one time constant. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P013.png",
+      "ms": 3697,
+      "notes": "tau = 0.200000000000000, expected 0.2 ± 0.1%; Vc = 9 - 9*exp(-1), expected 5.68909 ± 0.1%"
+    },
+    {
+      "case_id": "P014",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "r": 0.04175873971583585,
+          "T": 1.3118894991443824e-7
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Charged particle circular motion in a B field. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P014.png",
+      "ms": 1857,
+      "notes": ""
+    },
+    {
+      "case_id": "P015",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "F": 1.2
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Force on a current-carrying wire. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P015.png",
+      "ms": 8396,
+      "notes": ""
+    },
+    {
+      "case_id": "P016",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "EMF": 0.001570796326794897
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Faraday's law, fixed-area loop. Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive."
+      },
+      "evidence": "results/screenshots/2026-12-09/P016.png",
+      "ms": 9725,
+      "notes": ""
+    },
+    {
+      "case_id": "P017",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P017.png",
+      "ms": 7009,
+      "notes": "badge is unverified, not verified; t1 not shown"
+    },
+    {
+      "case_id": "P018",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P018.png",
+      "ms": 7670,
+      "notes": "badge is unverified, not verified; v not shown"
+    },
+    {
+      "case_id": "P019",
+      "status": "pass",
+      "observed": {
+        "badge": "verified",
+        "values": {
+          "F": 0.8987551786170798
+        },
+        "route": "deterministic_script",
+        "explanation": "Solved using Point charge near a grounded conducting plane (image charge). Every number came from a symbolic solver, not from language-model arithmetic. Verification: the solution satisfies its own equations; all quantities came out physically positive; an independent second derivation agrees."
+      },
+      "evidence": "results/screenshots/2026-12-09/P019.png",
+      "ms": 10682,
+      "notes": ""
+    },
+    {
+      "case_id": "P020",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P020.png",
+      "ms": 10043,
+      "notes": "badge is unverified, not verified; Q not shown"
+    },
+    {
+      "case_id": "P021",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P021.png",
+      "ms": 8964,
+      "notes": "badge is unverified, not verified; C not shown; U not shown"
+    },
+    {
+      "case_id": "P022",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P022.png",
+      "ms": 8949,
+      "notes": "badge is unverified, not verified; f_beat not shown"
+    },
+    {
+      "case_id": "P023",
+      "status": "fail",
+      "observed": {
+        "badge": "unverified",
+        "values": {},
+        "route": "no_deterministic_path",
+        "explanation": "Nothing in the verified formula library covers this problem yet, so it hasn't been symbolically checked. Logged as a coverage gap."
+      },
+      "evidence": "results/screenshots/2026-12-09/P023.png",
+      "ms": 7600,
+      "notes": "badge is unverified, not verified; R not shown"
+    }
+  ]
+}

@@ -367,6 +367,14 @@ def normalize_parse(knowns, unknowns):
             renamed[name] = canonical
         norm_unknowns.append(canonical)
 
+    # V0 is the RC card's battery voltage; V is a plain resistor circuit's. The model
+    # reads "a 12 V source" as V0 even with no capacitor in the problem, and then the
+    # series-parallel card (which needs V) never matches (battery P012, 2026-12-09).
+    # With no capacitance given, V0 can only mean the source voltage.
+    if "V0" in norm_knowns and "V" not in norm_knowns and "C" not in norm_knowns:
+        norm_knowns["V"] = norm_knowns.pop("V0")
+        renamed["V0"] = "V"
+
     return norm_knowns, norm_unknowns, {"renamed": renamed, "unrecognized": unrecognized}
 
 
@@ -437,8 +445,12 @@ NAMED_OBJECTS = {
     },
     "from_rest": {
         # Starting speed (MECH-001). Exact phrases only -- NOT "comes to rest",
-        # which means the FINAL speed is zero, the opposite case.
-        "words": ["from rest", "initially at rest"],
+        # which means the FINAL speed is zero, the opposite case. Also left out on
+        # purpose, because they don't always mean v0 = 0: bare "released" ("released at
+        # 5 m/s"), "stationary" (often the OTHER cart in a collision) and bare "at rest"
+        # ("ends at rest"). Those get Needs review from the grounding check instead.
+        "words": ["from rest", "initially at rest", "dropped", "starts at rest",
+                  "begins at rest", "initially stationary", "from a standstill"],
         "values": {"v0": 0},  # fill from the book: 0
         "source": "TODO: book title, edition, page",
     },
