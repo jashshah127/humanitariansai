@@ -1814,6 +1814,106 @@ def grounding_rules():
                   "exemptions, odd input")
 
 
+def grounding_words_rules():
+    """Numbers a problem writes in words or as a small expression: "fundamental" -> 1 for
+    the harmonic number only, "third harmonic" -> 3, sqrt(3)/12 -> 0.1443, 1/8 -> 0.125.
+    Battery P017 and P018 end to end with a stubbed parse: Verified when the parse is
+    right, Needs review when it is not."""
+    import json as _json
+    from grounding import check_grounding
+    from physics_mode import PhysicsEngineMode
+
+    def status(text, name, value, source=""):
+        return check_grounding(text, {name: value}, {name: source}, {})[name]["status"]
+
+    cases = {}
+    violin = ("A violin string that has a length of 0.5 m has a fundamental frequency of "
+              "200 Hz. What is the speed of transverse pulses on this string?")
+    cases["fundamental -> n_harmonic 1"] = (
+        (status(violin, "n_harmonic", 1), status(violin, "n_harmonic", 1, "fundamental"),
+         status(violin, "n_harmonic", 1, "fundamental frequency of 200 Hz")),
+        ("grounded",) * 3)
+    cases["fundamental is not n_harmonic 3"] = (
+        (status(violin, "n_harmonic", 3), status(violin, "n_harmonic", 3, "fundamental")),
+        ("not_grounded",) * 2)
+    cases["fundamental grounds 1 for no other name"] = (
+        (status(violin, "mu", 1), status(violin, "m", 1, "fundamental")),
+        ("not_grounded",) * 2)
+    cases["third harmonic -> 3, not 1"] = (
+        (status("a pipe sounding its third harmonic", "n_harmonic", 3),
+         status("a pipe sounding its third harmonic", "n_harmonic", 1)),
+        ("grounded", "not_grounded"))
+    cases["second-harmonic, first harmonic"] = (
+        (status("in its second-harmonic mode", "n_harmonic", 2),
+         status("the first harmonic is 110 Hz", "n_harmonic", 1)),
+        ("grounded", "grounded"))
+    # The first overtone is n = 2 on a string or open pipe but n = 3 on a closed pipe.
+    cases["overtone words are not read"] = (
+        (status("its first overtone", "n_harmonic", 2),
+         status("its first overtone", "n_harmonic", 3)),
+        ("not_grounded",) * 2)
+    cases["fundamental charge is not a harmonic"] = (
+        status("a fundamental charge e", "n_harmonic", 1), "not_grounded")
+
+    for label, text in (("sqrt()", "mu = sqrt(3)/12"), ("\\sqrt{}", "mu = \\sqrt{3}/12"),
+                        ("root sign", "mu = √3/12"),
+                        ("\\frac", "$\\mu = \\frac{\\sqrt{3}}{12}$")):
+        cases[f"{label}: 0.14434 grounded, 0.2 not"] = (
+            (status(text, "mu", 0.14434), status(text, "mu", 0.2)),
+            ("grounded", "not_grounded"))
+    for label, text, value in (("1/8", "a 1/8 share", 0.125),
+                               ("\\frac{1}{8}", "$\\frac{1}{8}$", 0.125),
+                               ("2\\sqrt{2}", "$2\\sqrt{2}$ m", 2.8284),
+                               ("2π", "at 2π rad/s", 6.2832),
+                               ("1/2 km", "1/2 km away", 500.0)):
+        cases[f"expression {label}"] = (status(text, "x", value), "grounded")
+    cases["1/8 still grounds 1 and 8"] = (
+        (status("a 1/8 share", "x", 1), status("a 1/8 share", "x", 8)), ("grounded",) * 2)
+    cases["expression carrying on is not read"] = (
+        (status("1/2 × 10^3 m", "x", 0.5), status("sqrt(2)^3", "x", 1.4142)),
+        ("not_grounded",) * 2)
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    def violin_parse(n):
+        return {"L_string": {"value": 0.5, "source": "a length of 0.5 m"},
+                "n_harmonic": {"value": n, "source": "fundamental frequency"},
+                "f": {"value": 200, "source": "fundamental frequency of 200 Hz"}}
+
+    r = run(violin, violin_parse(1), ["v"])
+    cases["P018 n_harmonic 1 -> verified, v = 200"] = (
+        (r.verification, round((r.answer or {}).get("v", 0), 6)), ("verified", 200.0))
+    r = run(violin, violin_parse(3), ["v"])
+    cases["P018 n_harmonic 3 -> needs review naming it"] = (
+        (r.verification, "n_harmonic" in r.explanation), ("needs_review", True))
+
+    brick = ("A brick is moving upwards on an inclined plane with an angle of 30 degrees to "
+             "the horizontal at an initial velocity of 1.5 m/s, and the coefficient of "
+             "friction is mu = sqrt(3)/12. Determine the time t1 at which the brick reaches "
+             "its highest point.")
+
+    def brick_parse(mu):
+        return {"v0": {"value": 1.5, "source": "initial velocity of 1.5 m/s"},
+                "theta_deg": {"value": 30, "source": "30 degrees"},
+                "mu": {"value": mu, "source": "mu = sqrt(3)/12"}}
+
+    r = run(brick, brick_parse(0.14434), ["t_stop"])
+    cases["P017 mu = sqrt(3)/12 -> verified, t = 0.2449"] = (
+        (r.verification, round((r.answer or {}).get("t_stop", 0), 4)), ("verified", 0.2449))
+    r = run(brick, brick_parse(0.2), ["t_stop"])
+    cases["P017 mu = 0.2 -> needs review naming it"] = (
+        (r.verification, "mu" in r.explanation), ("needs_review", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: harmonic words for n_harmonic only, sqrt/frac/pi "
+                  "expressions, battery P017 + P018 Verified when right, Needs review when not")
+
+
 def grounding_speed():
     """The server does not limit query length, so grounding must stay linear: 100,000
     characters of number-and-unit fragments, and a few nastier shapes, each under 1 s."""
@@ -2161,6 +2261,7 @@ if __name__ == "__main__":
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)
+    check("grounding reads words and expressions", grounding_words_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
