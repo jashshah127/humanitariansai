@@ -445,7 +445,168 @@ EM009 = FormulaCard(
     verify_fn=_em009_verify,
 )
 
-EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009]
+# Capacitors in parallel + stored energy (battery P021, 2026-12-09).
+# NAMING: `C` is already the RC card's capacitance INPUT and `V` the source voltage, so
+# the outputs take new names (C_eq, U_cap) and never overload an existing solves_for.
+# That is what keeps these cards out of every existing problem's candidate list:
+# retrieve() only pulls cards whose solves_for overlaps the asked unknowns.
+
+def _em010_eqs(k):
+    # OpenStax University Physics Vol. 2, sec. 8.2 (capacitors in parallel): parallel
+    # capacitances add, Cp = C1 + C2 + ... , so n identical ones give Cp = n*C.
+    # Sec. 8.3 (energy stored in a capacitor): U = C V^2 / 2.
+    #   https://openstax.org/books/university-physics-volume-2/pages/8-2-capacitors-in-series-and-in-parallel
+    #   https://openstax.org/books/university-physics-volume-2/pages/8-3-energy-stored-in-a-capacitor
+    # Book check (eval/ci_check.py): Example 8.9 defibrillator, 8.00 uF at 1.00e4 V
+    # stores 4.00e2 J.
+    n, C_each, V = k['n_caps'], k['C_each'], k['V']
+    C_eq, U = S('C_eq'), S('U_cap')
+    return [sp.Eq(C_eq, n * C_each), sp.Eq(U, C_eq * V**2 / 2)]
+
+
+def _em010_verify(knowns, solved):
+    # Independent path: in parallel EACH capacitor sees the full V, so the total energy is
+    # n times one capacitor's C_each V^2 / 2 -- built without ever forming C_eq.
+    n, C_each, V = knowns['n_caps'], knowns['C_each'], knowns['V']
+    U_sum = n * (C_each * V**2 / 2)
+    ok = abs(U_sum - solved['U_cap']) <= 1e-9 * max(abs(U_sum), 1e-30)
+    return ok, f"n x per-capacitor energy C_each*V^2/2 = {U_sum:.6g} J vs solved {solved['U_cap']:.6g} J"
+
+
+EM010 = FormulaCard(
+    id="EM-CAP-PARALLEL-IDENTICAL", name="Identical capacitors in parallel: capacitance and stored energy",
+    topic="E&M", subtopic="Circuits",
+    applicability="n IDENTICAL capacitors connected in PARALLEL across one voltage V, fully "
+                  "charged. Every capacitor sees the full V. Not for series connections.",
+    required_knowns=['n_caps', 'C_each', 'V'], solves_for=['C_eq', 'U_cap'],
+    build_equations=_em010_eqs,
+    output_units={'C_eq': 'F', 'U_cap': 'J'},
+    pitfalls="Adding reciprocals (that is the SERIES rule); dividing V among parallel "
+             "capacitors -- each one sees the full V.",
+    must_be_positive=['C_eq', 'U_cap'],
+    verify_fn=_em010_verify,
+)
+
+
+def _em011_eqs(k):
+    # OpenStax University Physics Vol. 2, sec. 8.2: Cp = C1 + C2 + C3; sec. 8.3:
+    # U = Cp V^2 / 2. A problem asking only for Cp needs no V: the partial-closure path in
+    # pipeline.py answers C_eq alone and still declines U_cap without V.
+    # Book check: Example 8.5, 1.0 + 5.0 + 8.0 uF in parallel -> Cp = 14.0 uF.
+    C1, C2, C3, V = k['C1'], k['C2'], k['C3'], k['V']
+    C_eq, U = S('C_eq'), S('U_cap')
+    return [sp.Eq(C_eq, C1 + C2 + C3), sp.Eq(U, C_eq * V**2 / 2)]
+
+
+def _em011_verify(knowns, solved):
+    # Independent path: charge. Each capacitor holds Q_i = C_i V (C = Q/V, sec. 8.1), the
+    # parallel network holds the sum, and Cp = Q_total / V. Energy is checked as the sum of
+    # the three separate C_i V^2 / 2 terms.
+    V = knowns['V']
+    caps = [knowns['C1'], knowns['C2'], knowns['C3']]
+    Cp_from_Q = sum(c * V for c in caps) / V
+    U_sum = sum(c * V**2 / 2 for c in caps)
+    ok = (abs(Cp_from_Q - solved['C_eq']) <= 1e-9 * abs(Cp_from_Q)
+          and abs(U_sum - solved['U_cap']) <= 1e-9 * max(abs(U_sum), 1e-30))
+    return ok, (f"sum of charges C_i*V over V gives {Cp_from_Q:.6g} F vs solved "
+                f"{solved['C_eq']:.6g} F; sum of C_i*V^2/2 = {U_sum:.6g} J vs {solved['U_cap']:.6g} J")
+
+
+EM011 = FormulaCard(
+    id="EM-CAP-PARALLEL-THREE", name="Three capacitors in parallel: capacitance and stored energy",
+    topic="E&M", subtopic="Circuits",
+    applicability="Exactly THREE capacitors C1, C2, C3 connected in PARALLEL (values may "
+                  "differ) across one voltage V. Not for series or mixed networks.",
+    required_knowns=['C1', 'C2', 'C3', 'V'], solves_for=['C_eq', 'U_cap'],
+    build_equations=_em011_eqs,
+    output_units={'C_eq': 'F', 'U_cap': 'J'},
+    pitfalls="Using the series reciprocal rule; parallel capacitances simply add.",
+    must_be_positive=['C_eq', 'U_cap'],
+    verify_fn=_em011_verify,
+)
+
+
+def _em012_eqs(k):
+    # OpenStax University Physics Vol. 2, sec. 7.3 (calculations of electric potential):
+    # outside a spherical charge distribution the potential is that of a point charge, so
+    # an isolated conducting sphere of radius R holding q sits at V = k q / R relative to
+    # infinity, giving q = R V / k.
+    #   https://openstax.org/books/university-physics-volume-2/pages/7-3-calculations-of-electric-potential
+    # Book check: Example 7.11 Van de Graaff, R = 0.125 m at 100 kV -> q = 1.39e-6 C.
+    # Names are new on purpose: `R` already means radius OR resistance, `V` source
+    # voltage, `Q` an input source charge.
+    ke, R, V = k['k_e'], k['R_sphere'], k['V_surface']
+    Q = S('Q_sphere')
+    return [sp.Eq(V, ke * Q / R)]
+
+
+def _em012_verify(knowns, solved):
+    # Independent path: capacitance. An isolated sphere has C = 4 pi eps0 R (OpenStax
+    # sec. 8.1: spherical capacitor with the outer shell taken to infinity), and Q = C V.
+    # eps0 is taken from the same k_e the card used (eps0 = 1/(4 pi k)), so a student's
+    # rounded k = 9e9 is honoured consistently rather than flagged against CODATA.
+    eps0 = 1 / (4 * float(sp.pi) * knowns['k_e'])
+    C_sphere = 4 * float(sp.pi) * eps0 * knowns['R_sphere']
+    Q_check = C_sphere * knowns['V_surface']
+    ok = abs(Q_check - solved['Q_sphere']) <= 1e-9 * max(abs(Q_check), 1e-30)
+    return ok, (f"C = 4*pi*eps0*R = {C_sphere:.6g} F, Q = C*V = {Q_check:.6g} C vs solved "
+                f"{solved['Q_sphere']:.6g} C")
+
+
+EM012 = FormulaCard(
+    id="EM-ELEC-SPHERE-POTENTIAL", name="Charge on an isolated conducting sphere at potential V",
+    topic="E&M", subtopic="Electrostatics",
+    applicability="ISOLATED conducting sphere (or thin spherical shell, e.g. a soap bubble) "
+                  "in vacuum/air; V is its potential relative to infinity (zero far away). "
+                  "Not for a sphere near other conductors or a grounded shell around it.",
+    required_knowns=['k_e', 'R_sphere', 'V_surface'], solves_for=['Q_sphere'],
+    build_equations=_em012_eqs,
+    output_units={'Q_sphere': 'C'},
+    pitfalls="Using the point-charge field formula (k q / r^2) instead of the potential "
+             "(k q / r); forgetting to convert cm to m.",
+    verify_fn=_em012_verify,
+)
+
+
+def _em013_eqs(k):
+    # OpenStax University Physics Vol. 2, sec. 9.4 (Ohm's law): V = I R.
+    #   https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law
+    # Book check: Example 9.8(a), 9.00 V driving 3.00 mA -> R = 3.00 kOhm.
+    # Output is R_dc, not R or R_eq: `R` is already radius/resistance INPUT and R_eq is the
+    # series-parallel card's output, so this generic card can never join their problems.
+    V, I = k['V'], k['I']
+    R = S('R_dc')
+    return [sp.Eq(V, I * R)]
+
+
+def _em013_verify(knowns, solved):
+    # Independent path: power. The source delivers P = V I (OpenStax sec. 9.5) and the
+    # resistor dissipates P = I^2 R; with steady DC they must be equal.
+    V, I, R = knowns['V'], knowns['I'], solved['R_dc']
+    p_source, p_resistor = V * I, I**2 * R
+    ok = abs(p_source - p_resistor) <= 1e-9 * max(abs(p_source), 1e-30)
+    return ok, f"source power V*I = {p_source:.6g} W vs dissipated I^2*R = {p_resistor:.6g} W"
+
+
+EM013 = FormulaCard(
+    id="EM-CIRC-OHM-DC", name="Resistance from Ohm's law on steady DC",
+    topic="E&M", subtopic="Circuits",
+    applicability="Steady DC (the battery has been connected long enough for transients to "
+                  "die out). An ideal inductor then acts as a plain wire (no changing current, "
+                  "no voltage across it) and a capacitor is fully charged and carries no "
+                  "current (since a current does flow, the capacitor is not in the "
+                  "resistor's path). The only element limiting the steady current is the "
+                  "resistor: R = V/I. Not for AC or for the moment just after switching.",
+    required_knowns=['V', 'I'], solves_for=['R_dc'],
+    build_equations=_em013_eqs,
+    output_units={'R_dc': 'ohm'},
+    pitfalls="Asking for L or C values: on steady DC they drop out. Forgetting mA -> A.",
+    must_be_positive=['R_dc'],
+    verify_fn=_em013_verify,
+)
+
+EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009,
+            EM010, EM011, EM012, EM013]
 
 WAVE_CARDS = []
 

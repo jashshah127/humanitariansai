@@ -244,6 +244,17 @@ GLOSSARY = {
                      aliases=["r_outside", "radius_outside", "r_external"]),
     "E_in":     dict(desc="field magnitude inside the sphere", unit="N/C", aliases=["E_inside"]),
     "E_out":    dict(desc="field magnitude outside the sphere", unit="N/C", aliases=["E_outside"]),
+    # Isolated charged sphere at a potential (battery P020). New names because R is
+    # radius-or-resistance, V is source voltage and Q is an INPUT source charge elsewhere.
+    "R_sphere": dict(desc="radius of an ISOLATED conducting sphere or bubble held at a "
+                          "potential", unit="m",
+                     aliases=["bubble_radius", "conductor_radius", "R_conductor"]),
+    "V_surface": dict(desc="potential of an isolated conducting sphere relative to infinity",
+                      unit="V",
+                      aliases=["surface_potential", "sphere_potential", "V_sphere",
+                               "potential_of_sphere"]),
+    "Q_sphere": dict(desc="charge on an isolated conducting sphere (ASKED FOR)", unit="C",
+                     aliases=["sphere_charge", "charge_on_sphere", "Q_conductor", "bubble_charge"]),
 
     # --- circuits
     "R1":       dict(desc="first resistance", unit="ohm", aliases=["resistance1", "R_1"]),
@@ -267,6 +278,31 @@ GLOSSARY = {
     # of these 16 cards, not a guarantee -- see SYMBOL_COLLISIONS below.
     "Vc":       dict(desc="voltage across the capacitor", unit="V",
                      aliases=["V_capacitor", "V_C", "capacitor_voltage"]),
+    # Parallel-capacitor and DC-resistance cards (battery P021, P023). Outputs take new
+    # names rather than C / U / R: C is the RC card's capacitance INPUT and R already
+    # carries radius AND resistance, so reusing them would let these cards claim problems
+    # that belong to the RC and series-parallel cards. No bare "n" alias (see n_harmonic).
+    "n_caps":   dict(desc="NUMBER of identical capacitors connected together", unit="dimensionless",
+                     aliases=["number_of_capacitors", "num_capacitors", "n_capacitors"]),
+    "C_each":   dict(desc="capacitance of EACH of several identical capacitors", unit="F",
+                     aliases=["capacitance_each", "each_capacitance", "C_single", "C_individual"]),
+    "C1":       dict(desc="first capacitance in a parallel network", unit="F",
+                     aliases=["capacitance1", "C_1"]),
+    "C2":       dict(desc="second capacitance in a parallel network", unit="F",
+                     aliases=["capacitance2", "C_2"]),
+    "C3":       dict(desc="third capacitance in a parallel network", unit="F",
+                     aliases=["capacitance3", "C_3"]),
+    "C_eq":     dict(desc="total / equivalent capacitance of a capacitor network (ASKED FOR)",
+                     unit="F",
+                     aliases=["equivalent_capacitance", "total_capacitance", "C_total",
+                              "C_parallel", "C_p"]),
+    "U_cap":    dict(desc="electric energy stored in the capacitor(s)", unit="J",
+                     aliases=["stored_energy", "energy_stored", "capacitor_energy", "U_C",
+                              "U_stored"]),
+    "R_dc":     dict(desc="resistance found from a DC voltage and the steady current it drives "
+                          "(R = V/I; inductors and capacitors drop out on steady DC)",
+                     unit="ohm",
+                     aliases=["dc_resistance", "R_ohm", "R_box", "resistance_from_V_and_I"]),
 
     # --- magnetism / induction
     "B":        dict(desc="magnetic field magnitude", unit="T",
