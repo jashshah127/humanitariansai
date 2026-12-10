@@ -8,6 +8,8 @@ exists — a verify_fn implementing the brief's "independent solution path" chec
 
 Scope matches the locked Topic Scope sheet: Mechanics + E&M, calc-based, text-format only.
 """
+import math
+
 import sympy as sp
 from models import FormulaCard
 
@@ -233,8 +235,62 @@ MECH009 = FormulaCard(
     verify_fn=_mech009_verify,
 )
 
+
+def _mech010_eqs(k):
+    # Block moving UP a fixed incline: gravity's slope component (g sin) and kinetic
+    # friction (mu g cos, which points DOWN the slope while the block rises) both slow it.
+    # A numeric angle gets float sin/cos. Exact sin(13*pi/180) sends sympy's solver into
+    # algebraic-number factoring that runs for minutes (measured: MECH-DYN-INCLINE hangs
+    # on theta = 13, OpenStax Example 6.14's angle). A symbolic angle stays exact.
+    th = k['theta_deg']
+    if isinstance(th, (int, float)) or (isinstance(th, sp.Basic) and th.is_number):
+        rad = math.radians(float(th))
+        sin_t, cos_t = sp.Float(math.sin(rad)), sp.Float(math.cos(rad))
+    else:
+        sin_t, cos_t = sp.sin(sp.rad(th)), sp.cos(sp.rad(th))
+    v0, mu, g = k['v0'], k['mu'], k['g']
+    a_up, t_stop, d_up = S('a_up'), S('t_stop'), S('d_up')
+    return [sp.Eq(a_up, g * (sin_t + mu * cos_t)),
+            sp.Eq(t_stop, v0 / a_up),
+            sp.Eq(d_up, v0**2 / (2 * a_up))]
+
+
+def _mech010_verify(knowns, solved):
+    # Independent route, work-energy instead of kinematics: the block's starting kinetic
+    # energy is used up by climbing and by friction over the distance d,
+    #   1/2 m v0^2 = m g d sin(theta) + mu m g cos(theta) d   (m cancels).
+    # Then, with constant deceleration, the average speed on the way up is v0/2, so the
+    # time is d / (v0/2). Neither line uses the card's a_up.
+    th = math.radians(knowns['theta_deg'])
+    v0, mu, g = knowns['v0'], knowns['mu'], knowns['g']
+    d_energy = v0**2 / (2 * g * (math.sin(th) + mu * math.cos(th)))
+    t_avg = d_energy / (v0 / 2)
+    tol = 1e-9
+    ok = (abs(d_energy - solved['d_up']) <= tol * max(1.0, abs(d_energy))
+          and abs(t_avg - solved['t_stop']) <= tol * max(1.0, abs(t_avg)))
+    return ok, (f"work-energy gives d = {d_energy:.6g} m (card {solved['d_up']:.6g} m); "
+                f"d/(v0/2) gives t = {t_avg:.6g} s (card {solved['t_stop']:.6g} s)")
+
+
+MECH010 = FormulaCard(
+    id="MECH-DYN-INCLINE-UP", name="Block sliding UP an incline with kinetic friction",
+    topic="Mechanics", subtopic="Dynamics",
+    applicability="Block already moving UP a fixed incline at v0 (launched or pushed, then "
+                  "released); kinetic friction acts DOWN the slope while it rises. Gives the "
+                  "deceleration, the time and the distance until it stops at its highest "
+                  "point. Whether it then slides back is a separate question (sliding DOWN "
+                  "is MECH-DYN-INCLINE).",
+    required_knowns=['v0', 'theta_deg', 'mu', 'g'], solves_for=['a_up', 't_stop', 'd_up'],
+    build_equations=_mech010_eqs,
+    output_units={'a_up': 'm/s^2', 't_stop': 's', 'd_up': 'm'},
+    pitfalls="Using the sliding-down form g(sin - mu cos): on the way UP friction also points "
+             "down the slope, so the two ADD to g(sin + mu cos).",
+    must_be_positive=['a_up', 't_stop', 'd_up'],
+    verify_fn=_mech010_verify,
+)
+
 MECHANICS_CARDS = [MECH001, MECH002, MECH003, MECH004, MECH005, MECH006, MECH007, MECH008,
-                   MECH009]
+                   MECH009, MECH010]
 
 # ---------------------------------------------------------------- E&M
 
@@ -659,8 +715,103 @@ WAVE009 = FormulaCard(
     verify_fn=_wave009_verify,
 )
 
+def _wave010_eqs(k):
+    # OpenStax University Physics Vol. 1, eqs. 16.15 and 16.16: lambda_n = 2L/n, f_n = n v/(2L).
+    L, n, f = k['L_string'], k['n_harmonic'], k['f']
+    lam, v = S('lambda_'), S('v')
+    return [sp.Eq(lam, 2 * L / n), sp.Eq(v, f * lam)]
+
+
+def _wave010_verify(knowns, solved):
+    # Independent route: run the harmonic the other way. With the solved speed, eq. 16.16
+    # f_n = n v / (2L) must give back the frequency the problem stated.
+    f_check = knowns['n_harmonic'] * solved['v'] / (2 * knowns['L_string'])
+    ok = abs(f_check - knowns['f']) <= 1e-9 * max(1.0, abs(knowns['f']))
+    return ok, f"f_n = n v/(2L) with the solved v gives {f_check:.6g} Hz vs stated {knowns['f']:.6g} Hz"
+
+
+# Same math as the open pipe (WAVE-PIPE-OPEN), different object and direction: the pipe
+# card takes v and returns f, this one takes f and returns v and lambda_. The length is
+# `L_string`, not `L`, so a pipe problem's `L` can never reach this card (a closed pipe's
+# wavelength is 4L/n, not 2L/n, and partial closure would otherwise answer it).
+WAVE010 = FormulaCard(
+    id="WAVE-STRING-FIXED", name="Standing wave on a string fixed at both ends",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="String held fixed at BOTH ends (violin, guitar, piano wire), vibrating in "
+                  "its n-th harmonic; n = 1 is the fundamental. f is the frequency of THAT "
+                  "harmonic. Gives the wave speed on the string and the wavelength.",
+    required_knowns=['L_string', 'n_harmonic', 'f'], solves_for=['v', 'lambda_'],
+    build_equations=_wave010_eqs,
+    output_units={'v': 'm/s', 'lambda_': 'm'},
+    pitfalls="Taking the wavelength as L. The fundamental is HALF a wavelength, so "
+             "lambda_1 = 2L; v is the speed on the string, not the speed of sound in air.",
+    must_be_positive=['v', 'lambda_'],
+    verify_fn=_wave010_verify,
+)
+
+
+def _wave011_eqs(k):
+    # Two Doppler steps in the WAVE-DOPPLER form f_obs = f (c + v_o)/(c - v_s), then the beat.
+    # Geometry: ONE person holds the source and also listens. They move along the line
+    # perpendicular to a stationary flat wall, at u = v_away_wall (positive AWAY from it).
+    #   step 1  source (person) -> wall (stationary observer): v_s = -u, v_o = 0
+    #   step 2  wall (stationary source, re-emits f_wall) -> person (observer): v_o = -u
+    #   beat    the person hears the fork directly (no relative motion, f_source) and the echo
+    # Each right-hand side is written in the knowns only: sympy cannot solve a system whose
+    # Abs() wraps another unknown, so the chain is substituted by hand rather than solved.
+    f, c, u = k['f_source'], k['v_sound'], k['v_away_wall']
+    f_wall_expr = f * c / (c + u)
+    f_echo_expr = f_wall_expr * (c - u) / c
+    f_wall, f_echo, f_beat = S('f_wall'), S('f_echo'), S('f_beat')
+    return [sp.Eq(f_wall, f_wall_expr),
+            sp.Eq(f_echo, f_echo_expr),
+            sp.Eq(f_beat, sp.Abs(f - f_echo_expr))]
+
+
+def _wave011_verify(knowns, solved):
+    # Independent route 1: each step through the existing WAVE-DOPPLER equation and its
+    # own sign convention (v_observer positive toward the source, v_source positive toward
+    # the observer), solved by sympy, not by this card's algebra.
+    f, c, u = knowns['f_source'], knowns['v_sound'], knowns['v_away_wall']
+
+    def doppler(**kw):
+        return float(sp.solve(_wave006_eqs(kw), [S('f_observed')], dict=True)[0][S('f_observed')])
+
+    f_wall = doppler(f_source=f, v_sound=c, v_observer=0, v_source=-u)
+    f_echo = doppler(f_source=f_wall, v_sound=c, v_observer=-u, v_source=0)
+    beat = abs(f - f_echo)
+    # Independent route 2: the closed form f_beat = 2|u| f/(c + u).
+    closed = 2 * abs(u) * f / (c + u)
+    tol = 1e-9 * max(1.0, f)
+    ok = (abs(f_wall - solved['f_wall']) <= tol and abs(f_echo - solved['f_echo']) <= tol
+          and abs(beat - solved['f_beat']) <= tol and abs(closed - solved['f_beat']) <= tol)
+    return ok, (f"WAVE-DOPPLER step by step: f_wall = {f_wall:.6g}, f_echo = {f_echo:.6g}, "
+                f"beat = {beat:.6g} Hz; closed form 2|u|f/(c+u) = {closed:.6g} Hz; "
+                f"card beat = {solved['f_beat']:.6g} Hz")
+
+
+WAVE011 = FormulaCard(
+    id="WAVE-ECHO-BEAT", name="Beats between a moving source and its echo from a wall",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="ONE person carries the source (e.g. a tuning fork) AND is the listener, "
+                  "moving straight toward or away from a STATIONARY flat wall; still air. "
+                  "v_away_wall is POSITIVE when moving AWAY from the wall, NEGATIVE toward "
+                  "it. The listener hears the source directly (unshifted) and the echo; "
+                  "f_beat is the difference. Not for a stationary listener, a moving wall, "
+                  "or two separate sources.",
+    required_knowns=['f_source', 'v_sound', 'v_away_wall'],
+    solves_for=['f_wall', 'f_echo', 'f_beat'],
+    build_equations=_wave011_eqs,
+    output_units={'f_wall': 'Hz', 'f_echo': 'Hz', 'f_beat': 'Hz'},
+    pitfalls="Shifting only once: the wall hears a shifted frequency AND the moving "
+             "listener shifts the echo again. Moving away lowers both; moving toward "
+             "raises both.",
+    must_be_positive=['f_wall', 'f_echo'],
+    verify_fn=_wave011_verify,
+)
+
 WAVE_CARDS = [WAVE001, WAVE002, WAVE003, WAVE004, WAVE005,
-              WAVE006, WAVE007, WAVE008, WAVE009]
+              WAVE006, WAVE007, WAVE008, WAVE009, WAVE010, WAVE011]
 
 THERMO_CARDS = []
 
