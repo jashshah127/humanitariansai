@@ -20,16 +20,17 @@ SCOPE, stated honestly:
   DOES   compare numeric answers with relative tolerance, so 3.27 == 3.2667.
   DOES   handle multi-answer rows and pick the best assignment.
   DOES   flag symbolic ground truth as NOT_COMPARABLE rather than scoring it wrong.
-  DOES NOT parse LaTeX into sympy expressions. sympy's parse_latex needs the antlr4
-         runtime, which is not installed in this environment (no network), so rather
-         than write an untested LaTeX parser, symbolic rows are explicitly reported as
-         out of scope. See MEASUREMENT.md -- 87% of UGPhysics is symbolic, so this is
-         the single biggest thing standing between us and a full benchmark number, and
-         it is called out rather than hidden inside an accuracy figure.
+  DOES   compare symbolic answers (compare_symbolic) by parsing the boxed LaTeX with
+         sympy's parse_latex, which needs antlr4-python3-runtime==4.11. Tested on
+         hand-written cases in eval/ci_check.py; without antlr4 it degrades to
+         NOT_COMPARABLE. NOT yet run over the benchmark -- see MEASUREMENT.md; 87% of
+         UGPhysics is symbolic, so that run is the single biggest thing standing between
+         us and a full benchmark number.
 """
 import re
 
 import sympy as sp
+from sympy.core.function import AppliedUndef
 from fractions import Fraction
 
 
@@ -285,23 +286,87 @@ def compare(engine_values, ground_truth_raw, answer_type=None, unit=None):
                               f"unmatched ground truth {unmatched}; engine gave {eng}{unit_note}")
 
 
+_LATEX_WRAP = r"\\(?:mathrm|text|rm|mbox)\s*\{"
+
+
+def _clean_latex(s):
+    """Rewrite the LaTeX parse_latex mis-reads. Each rule is here because a real input
+    broke without it -- and the worst ones did not fail, they parsed WRONG:
+    `\\frac{a}{b} \\text{ m/s}` came back as a*text*m/(b*s), a different expression."""
+    s = str(s).strip()
+    s = re.sub(r"_\s*\{\s*" + _LATEX_WRAP + r"([^{}]*)\}\s*\}", r"_{\1}", s)  # v_{\mathrm{max}}
+    s = re.sub(_LATEX_WRAP + r"\s*e\s*\}", "e", s)                          # \mathrm{e}^{x}
+    s = re.sub(_LATEX_WRAP + r"[^{}]*\}", "", s)                            # unit labels
+    s = s.replace("\\left|", "|").replace("\\right|", "|")
+    s = s.replace("\\ ", " ").replace("~", " ").replace("$", "")
+    return s.rstrip(".").strip()
+
+
+# LaTeX commands that are legitimately variable names. Any OTHER command parse_latex
+# does not know (\vec, \hat, \pm, \approx, \nabla, a typo) silently becomes a symbol
+# named after it -- \vec{F} reads as vec*F -- which would score a correct engine wrong.
+_GREEK = set("""alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa
+    lambda mu nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi
+    psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega hbar ell""".split())
+
+
+def _canon_name(name):
+    """One spelling per variable on both sides: the parser names m_1 `m_{1}` and v_max
+    `v_{m*(a*x)}`, the engine writes m1 / v_max, so keep letters and digits only.
+    \\varepsilon and \\epsilon are the same variable."""
+    n = re.sub(r"[^A-Za-z0-9]", "", name)
+    return n[3:] if n.startswith("var") and len(n) > 3 else n
+
+
+def _canon_symbols(expr):
+    return expr.subs({s: sp.Symbol(_canon_name(s.name)) for s in expr.free_symbols
+                      if isinstance(s, sp.Symbol)})
+
+
 def _try_parse_latex(s):
     """Parse a LaTeX expression into a SymPy expression.
 
-    Needs the antlr4 runtime, which is one command away on any machine with network:
+    Needs the antlr4 runtime:
         pip install antlr4-python3-runtime==4.11
-    It was NOT installable in the sandbox this was written in, so the parse_latex call
-    below is unexercised here while everything around it is tested. Returns None when
-    unavailable or unparseable, so a missing dependency degrades to NOT_COMPARABLE
-    rather than crashing a benchmark run midway."""
+    Exercised by eval/ci_check.py ("symbolic answer comparison") wherever that is
+    installed. Returns None when unavailable or unparseable, so a missing dependency
+    degrades to NOT_COMPARABLE rather than crashing a benchmark run midway."""
     try:
         from sympy.parsing.latex import parse_latex
     except Exception:
         return None
     try:
-        return parse_latex(s)
+        cleaned = _clean_latex(s)
+        expr = parse_latex(cleaned)
     except Exception:
         return None
+    unknown = set(re.findall(r"\\([A-Za-z]+)", cleaned)) - _GREEK
+    if any(sym.name.split("_")[0] in unknown for sym in expr.free_symbols):
+        return None
+    # parse_latex reads g(m_1-m_2) as a FUNCTION g applied to m_1-m_2; in an answer a
+    # letter before a bracket is a product.
+    expr = expr.replace(lambda x: isinstance(x, AppliedUndef) and len(x.args) == 1,
+                        lambda x: sp.Symbol(x.func.__name__) * x.args[0])
+    # It also reads \pi and the e of e^{-bt} as plain symbols. A bare e is left alone:
+    # in physics it is as likely to be the electron charge.
+    e = sp.Symbol("e")
+    expr = expr.replace(lambda x: x.is_Pow and x.base == e, lambda x: sp.exp(x.exp))
+    expr = expr.subs(sp.Symbol("pi"), sp.pi)
+    return _canon_symbols(expr)
+
+
+def _engine_expr(v):
+    """The engine's answer as a SymPy expression with the same symbol spelling as
+    _try_parse_latex. Its answers arrive as str(expr), and plain sympify reads the
+    engine's variables I (current), E (field), Q, S, N, gamma, beta as SymPy's
+    imaginary unit, Euler's number, functions -- so every name not called like a
+    function is forced to a Symbol (pi stays the constant)."""
+    if isinstance(v, sp.Basic):
+        return _canon_symbols(v)
+    s = str(v)
+    names = set(re.findall(r"\b([A-Za-z_]\w*)\b(?!\s*\()", s)) - {"pi"}
+    expr = sp.parse_expr(s, local_dict={n: sp.Symbol(n) for n in names})
+    return _canon_symbols(expr)
 
 
 def strip_equation(s):
@@ -335,7 +400,7 @@ def symbolic_equal(engine_expr, truth_latex):
     if truth is None:
         return None
     try:
-        eng = sp.sympify(engine_expr) if not isinstance(engine_expr, sp.Basic) else engine_expr
+        eng = _engine_expr(engine_expr)
     except Exception:
         return None
     try:
@@ -344,7 +409,8 @@ def symbolic_equal(engine_expr, truth_latex):
     except Exception:
         pass
     try:
-        return bool(eng.equals(truth))
+        r = eng.equals(truth)        # None means sympy could not decide
+        return None if r is None else bool(r)
     except Exception:
         return None
 
@@ -364,27 +430,28 @@ def compare_symbolic(engine_symbolic, ground_truth_raw):
     truth_tokens = split_answers(body)
     engine_exprs = list(engine_symbolic.values())
 
-    undecided = 0
+    undecided = []      # truth answers no comparison could decide either way
     matched = []
     remaining = list(truth_tokens)
     for tok in list(remaining):
-        decided_match = False
+        results = []
         for expr in engine_exprs:
             r = symbolic_equal(expr, tok)
+            results.append(r)
             if r is True:
                 matched.append(tok)
                 remaining.remove(tok)
-                decided_match = True
                 break
-            if r is None:
-                undecided += 1
-        if decided_match:
-            continue
+        if all(r is None for r in results):
+            undecided.append(tok)
     if not remaining:
         return Verdict.MATCH, f"all {len(matched)} symbolic answer(s) equivalent"
-    if undecided and not matched:
-        return Verdict.NOT_COMPARABLE, ("could not parse the ground truth symbolically -- "
-                                        "install antlr4-python3-runtime to enable this path")
+    # Only unreadable answers left over: that says nothing about the engine, so it is not
+    # a mismatch -- even when the readable ones matched.
+    if all(t in undecided for t in remaining):
+        return Verdict.NOT_COMPARABLE, (f"matched {len(matched)}/{len(truth_tokens)}; could "
+                                        f"not parse {remaining} symbolically (needs "
+                                        "antlr4-python3-runtime==4.11, or LaTeX it cannot read)")
     return Verdict.MISMATCH, (f"matched {len(matched)}/{len(truth_tokens)}; "
                               f"unmatched {remaining}")
 

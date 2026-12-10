@@ -3,6 +3,9 @@ scipy>=1.17
 openpyxl>=3.1
 pandas>=2.0
 
+# eval/answer_match.py symbolic comparison: sympy's parse_latex needs exactly this runtime
+antlr4-python3-runtime==4.11
+
 # Phase 1 parse stage -- only needed when using ClaudeLLM (StubLLM needs neither)
 anthropic>=0.40
 openai>=1.50

@@ -56,7 +56,8 @@ def _has_unit(phrase):
     text = _LATEX.sub(" ", _LATEX_UNIT.sub("u", phrase))
     for m in _NUMBER.finditer(text):
         after = _AFTER.match(text, m.end())
-        if after and after.group(1).lower() not in _NOT_UNITS:
+        # A capital "A" after a number is the ampere, not the article "a" ("I = 5 A").
+        if after and (after.group(1) == "A" or after.group(1).lower() not in _NOT_UNITS):
             return True
     return False
 

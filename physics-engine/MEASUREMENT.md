@@ -49,11 +49,11 @@ EM-CIRC-RC          tau = C*R                      Vc = V0*(1 - exp(-1))
 ```
 
 **Honest scope on what that unlocks.** The *engine-side* blocker is gone — it now produces
-exactly the kind of answer 60% of the benchmark asks for. The *harness-side* blocker
-remains: comparing our symbolic answer to the benchmark's requires parsing its boxed LaTeX
-into SymPy, which needs the antlr4 runtime (unavailable in this build environment). So the
-scorable fraction hasn't moved yet in practice. Half the problem is solved, not all of it,
-and saying "4× unlocked" would be overclaiming.
+exactly the kind of answer 60% of the benchmark asks for. The *harness-side* comparison —
+parsing the benchmark's boxed LaTeX into SymPy (needs the antlr4 runtime) and checking it
+against our formula — is now exercised on hand-written cases (see "What's built" below), but
+it has not been run over the benchmark. So the scorable fraction hasn't moved yet in
+practice, and saying "4× unlocked" would be overclaiming.
 
 **Three things improved, not one:**
 1. Symbolic answers — what most of the benchmark actually asks for.
@@ -108,8 +108,9 @@ multi-answer rows. Getting this wrong scores a correct engine as wrong and produ
 confidently meaningless accuracy figure — the project's own failure mode, one level up in
 the evaluation harness. Tested against real UGPhysics formats.
 
-**Written but not executed here — run this and find out.** Comparing our symbolic answer to
-the benchmark's boxed LaTeX needs SymPy's `parse_latex`, which requires one install:
+**Symbolic comparison: tested on hand-written cases, not yet run on the benchmark.**
+Comparing our symbolic answer to the benchmark's boxed LaTeX needs SymPy's `parse_latex`,
+which requires one install:
 
 ```bash
 pip install antlr4-python3-runtime==4.11
@@ -119,9 +120,27 @@ python3 eval/run_benchmark.py --limit 200
 `compare_symbolic()` in `eval/answer_match.py` does the comparison, and it's wired into the
 full run. It compares by simplifying the difference to zero rather than by string match —
 `g*(m2-m1)/(m1+m2)` and `-g*(m1-m2)/(m1+m2)` are the same answer written two ways, and a
-string comparison would score that wrong. That logic is tested; the `parse_latex` call
-itself is not, because it wasn't installable in the environment this was written in. So
-treat the symbolic path as **untested-but-ready**, not verified.
+string comparison would score that wrong.
+
+What is now tested: the `symbolic answer comparison` check in `eval/ci_check.py` runs the
+real `parse_latex` (sympy 1.14, antlr4 4.11) on 24 hand-written cases in UGPhysics answer
+style — none taken from the frozen test split. Equal answers written differently match
+(`\frac` / `\dfrac` / `/`, `\cdot`, `\left( \right)`, `m_1` vs the engine's `m1`, `\sqrt`,
+`e^{-bt}` and `\mathrm{e}`, trig, `\pi`, `\varepsilon_0`, `v = …` vs a bare right-hand side,
+`\text{J}` units, multi-answer `0, v`); a sign error, a missing factor of 2 and a flipped
+exponent compare as **mismatch**; LaTeX the parser can't read faithfully (`\vec`, `\hat`,
+unknown commands) is **not comparable**, never a mismatch. Running it found and fixed real
+bugs: `g(m_1-m_2)` parsed as a function call, `\pi` and `e^{x}` parsed as plain symbols,
+`\text{ m/s}` silently parsed as `text*m/s`, unknown commands silently became symbols, and
+the engine's variables `I`, `E`, `Q`, `S`, `gamma` were read as SymPy's imaginary unit,
+Euler's number and functions.
+
+What is still not tested: (1) the GitHub CI job does not install antlr4, so there the
+check only verifies the graceful fallback and reports the LaTeX cases as SKIPPED;
+(2) the full benchmark run has never been executed — its parse stage needs a model (an API key or local Ollama) — so
+there is no symbolic accuracy number, and none is claimed; (3) real benchmark answers may
+use variable names the engine spells differently (`\theta` vs the engine's `theta_deg`,
+`\Delta x`), which would score as mismatch, and how often that happens is unmeasured.
 
 The honest consequence: the 18% figure above counts only the numeric path, so it's a floor,
 not a ceiling. Whether the symbolic path lifts it substantially is a question the command

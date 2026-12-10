@@ -77,6 +77,19 @@ GLOSSARY = {
                      aliases=["mass2", "mass_2", "m_2", "second_mass"]),
     "mu":       dict(desc="coefficient of kinetic friction", unit="dimensionless",
                      aliases=["friction", "mu_k", "coefficient_of_friction", "friction_coefficient"]),
+    # Block moving UP an incline (MECH-DYN-INCLINE-UP). Own names, not `a`/`t`/`d`: those
+    # are the sliding-DOWN card's quantities, and a = g(sin - mu cos) there vs
+    # g(sin + mu cos) here is exactly the slip the separate names guard against.
+    "a_up":     dict(desc="deceleration MAGNITUDE of a block sliding UP an incline with "
+                          "friction, g(sin(theta) + mu cos(theta))", unit="m/s^2",
+                     aliases=["deceleration_up_incline", "a_up_incline"]),
+    "t_stop":   dict(desc="time for a block sliding UP an incline to stop, i.e. to reach its "
+                          "highest point", unit="s",
+                     aliases=["time_to_stop", "stopping_time", "time_to_highest_point",
+                              "time_to_top"]),
+    "d_up":     dict(desc="distance a block slides UP an incline before it stops",
+                     unit="m",
+                     aliases=["distance_up_incline", "distance_to_highest_point"]),
     # `T` is the worst collision in the KB: string tension (N, force) on the Atwood card,
     # orbital period and cyclotron period (s, time) on two others. Force vs time is a
     # DIMENSIONAL contradiction, not just a naming overlap -- units.audit_units() detects
@@ -140,6 +153,16 @@ GLOSSARY = {
                      aliases=["R_earth", "earth_radius", "planet_radius", "R_planet"]),
     "r":        dict(desc="radial distance / separation / loop radius", unit="m",
                      aliases=["separation", "distance_between", "radial_distance", "loop_radius"]),
+    # Stopping a fall (MECH-STOPPING-FORCE). Not `h` (altitude for orbits) or `d` (incline
+    # slide distance): new names so neither card can close on the other's problem.
+    "h_fall":   dict(desc="height a body DROPS from rest before it first touches the ground",
+                     unit="m", aliases=["drop_height", "fall_height", "height_of_fall"]),
+    "d_stop":   dict(desc="distance over which a falling body is brought to rest after contact "
+                          "(knees bending, sand)", unit="m",
+                     aliases=["stopping_distance", "deceleration_distance"]),
+    "F_stop":   dict(desc="average force the ground exerts while stopping a falling body, "
+                          "weight included (ASKED FOR)", unit="N",
+                     aliases=["stopping_force", "average_stopping_force", "landing_force"]),
 
     # --- vibrations & waves
     # `k` is spring constant and `A` is loop area elsewhere in this KB, so wave number
@@ -173,12 +196,94 @@ GLOSSARY = {
                        unit="m/s", aliases=["observer_speed", "v_obs", "listener_speed"]),
     "v_source":  dict(desc="source's speed, POSITIVE when moving toward the observer",
                       unit="m/s", aliases=["source_speed", "v_src"]),
+    # Echo beats (WAVE-ECHO-BEAT): one person carries the source and listens, moving
+    # relative to a stationary wall. Separate names from the one-step Doppler outputs so a
+    # plain Doppler problem (which asks f_observed) can never reach the two-step card.
+    "v_away_wall": dict(desc="speed of the person who CARRIES the source and listens, moving "
+                             "straight relative to a stationary wall: POSITIVE when moving "
+                             "AWAY from the wall, NEGATIVE when moving toward it",
+                        unit="m/s", aliases=["speed_away_from_wall", "v_from_wall"]),
+    "f_wall":    dict(desc="frequency arriving at (and re-emitted by) the stationary wall",
+                      unit="Hz", aliases=["frequency_at_wall", "wall_frequency"]),
+    "f_echo":    dict(desc="frequency of the echo as heard by the moving person", unit="Hz",
+                      aliases=["echo_frequency", "reflected_frequency"]),
+    "f_beat":    dict(desc="beat frequency, the difference between two heard frequencies",
+                      unit="Hz", aliases=["beat_frequency", "beats_per_second", "f_beats"]),
+    # String fixed at both ends (WAVE-STRING-FIXED). Not `L`: that is the wire/pipe length
+    # of other cards, and a closed pipe's L must never reach the string formula.
+    "L_string":  dict(desc="length of a string FIXED AT BOTH ENDS (violin, guitar, piano "
+                           "wire). Not a pipe length", unit="m",
+                      aliases=["string_length", "length_of_string", "L_str"]),
+    # String tension / hanging mass (WAVE-STRING-TENSION). Not `T` (tension OR period
+    # elsewhere) and not `m` (the single object's mass): the hanging weight is a new name.
+    "mu_linear": dict(desc="LINEAR mass density of a string, mass per unit length (kg/m; "
+                           "convert g/cm and g/m)", unit="kg/m",
+                      aliases=["linear_density", "linear_mass_density", "mass_per_length",
+                               "eta_linear"]),
+    "T_string":  dict(desc="TENSION in a vibrating string (ASKED FOR)", unit="N",
+                      aliases=["tension_in_string", "string_tension_force"]),
+    "m_hang":    dict(desc="mass of the weight hanging over a pulley that tensions a string "
+                           "(ASKED FOR)", unit="kg",
+                      aliases=["hanging_mass", "suspended_mass", "mass_of_weight"]),
+    # Wave energy in a tube (WAVE-TUBE-ENERGY).
+    "I_wave":    dict(desc="wave INTENSITY, average power per unit area (W/m^2 = J/(m^2 s)). "
+                           "Not a current", unit="W/m^2",
+                      aliases=["intensity", "wave_intensity", "sound_intensity"]),
+    "v_wave":    dict(desc="propagation speed of a wave along a tube or a transmission line",
+                      unit="m/s",
+                      aliases=["wave_speed", "propagation_speed", "phase_velocity", "v_line"]),
+    "d_tube":    dict(desc="DIAMETER of the tube a plane wave travels along", unit="m",
+                      aliases=["tube_diameter", "pipe_diameter", "diameter_of_tube"]),
+    "u_avg":     dict(desc="AVERAGE energy density of a wave", unit="J/m^3",
+                      aliases=["average_energy_density", "mean_energy_density", "w_avg"]),
+    "u_max":     dict(desc="MAXIMUM energy density of a sinusoidal wave (twice the average)",
+                      unit="J/m^3",
+                      aliases=["maximum_energy_density", "peak_energy_density", "w_max"]),
+    "E_lambda":  dict(desc="wave energy contained in ONE WAVELENGTH of a tube (between two "
+                           "neighbouring surfaces vibrating in phase)", unit="J",
+                      aliases=["energy_per_wavelength", "energy_in_one_wavelength"]),
+    # Quality factor (SHM-Q-ENERGY-DECAY). Not `Q` (heat / source charge elsewhere).
+    "t_decay":   dict(desc="time over which an oscillator's stored energy falls to "
+                           "energy_fraction of its start", unit="s",
+                      aliases=["decay_time", "ring_down_time"]),
+    "energy_fraction": dict(desc="stored energy remaining after t_decay as a FRACTION of the "
+                                 "start, between 0 and 1 ('halves' = 0.5). An amplitude "
+                                 "fraction must be squared first", unit="dimensionless",
+                            aliases=["energy_ratio", "fraction_of_energy_remaining"]),
+    "Q_factor":  dict(desc="quality factor Q of an oscillator (ASKED FOR). Not heat or charge",
+                      unit="dimensionless",
+                      aliases=["quality_factor", "Q_value", "q_factor"]),
     "n_harmonic": dict(desc="harmonic number. Open pipe: any integer. Closed pipe: ODD only",
                        unit="dimensionless",
                        aliases=["harmonic", "harmonic_number", "mode_number"]),
     # No bare "n" alias: in this KB "n" also means moles (PV = nRT), and in E&M
     # problems it means turns per metre. Mapping it to the harmonic number turned
     # solenoid problems into sound-pipe problems.
+    # Pipe length (WAVE-PIPE-OPEN-LENGTH / WAVE-PIPE-CLOSED-LENGTH). Not `L`: that is the
+    # INPUT of the existing pipe cards, and one name per pipe type keeps the two apart.
+    "L_pipe_open":   dict(desc="length of a pipe OPEN AT BOTH ENDS (ASKED FOR)", unit="m",
+                          aliases=["open_pipe_length", "length_of_open_pipe"]),
+    "L_pipe_closed": dict(desc="length of a pipe CLOSED AT ONE END (ASKED FOR)", unit="m",
+                          aliases=["closed_pipe_length", "length_of_closed_pipe"]),
+    # Doppler pass-by and source speed (WAVE-DOPPLER-PASSBY / WAVE-DOPPLER-SOURCE-SPEED).
+    "f_approach":  dict(desc="pitch heard while a moving source comes straight TOWARD a "
+                             "stationary listener", unit="Hz",
+                        aliases=["approaching_frequency", "frequency_approaching"]),
+    "f_recede":    dict(desc="pitch heard while a moving source goes straight AWAY from a "
+                             "stationary listener", unit="Hz",
+                        aliases=["receding_frequency", "frequency_receding"]),
+    "v_passby":    dict(desc="speed of a source passing a stationary listener, from the "
+                             "approaching and receding pitches (ASKED FOR)", unit="m/s",
+                        aliases=["passby_speed", "speed_of_passing_source"]),
+    "v_source_abs": dict(desc="SIZE of a source's velocity along the line of sight, from a "
+                              "heard pitch (ASKED FOR); v_source carries the sign", unit="m/s",
+                         aliases=["source_speed_magnitude", "line_of_sight_speed"]),
+    # Isotropic point source (WAVE-POINT-SOURCE-DISTANCE).
+    "P_source":    dict(desc="average POWER radiated by a point source in all directions. "
+                             "Not pressure", unit="W",
+                        aliases=["source_power", "emitted_power", "radiated_power"]),
+    "r_source":    dict(desc="distance from an isotropic point source (ASKED FOR)", unit="m",
+                        aliases=["distance_from_source", "source_distance"]),
     "v_escape":  dict(desc="escape velocity from a body's surface", unit="m/s",
                       aliases=["escape_velocity", "escape_speed", "v_esc"]),
 
@@ -244,6 +349,59 @@ GLOSSARY = {
                      aliases=["r_outside", "radius_outside", "r_external"]),
     "E_in":     dict(desc="field magnitude inside the sphere", unit="N/C", aliases=["E_inside"]),
     "E_out":    dict(desc="field magnitude outside the sphere", unit="N/C", aliases=["E_outside"]),
+    # Isolated charged sphere at a potential (battery P020). New names because R is
+    # radius-or-resistance, V is source voltage and Q is an INPUT source charge elsewhere.
+    "R_sphere": dict(desc="radius of an ISOLATED conducting sphere or bubble held at a "
+                          "potential", unit="m",
+                     aliases=["bubble_radius", "conductor_radius", "R_conductor"]),
+    "V_surface": dict(desc="potential of an isolated conducting sphere relative to infinity",
+                      unit="V",
+                      aliases=["surface_potential", "sphere_potential", "V_sphere",
+                               "potential_of_sphere"]),
+    "Q_sphere": dict(desc="charge on an isolated conducting sphere (ASKED FOR)", unit="C",
+                     aliases=["sphere_charge", "charge_on_sphere", "Q_conductor", "bubble_charge"]),
+    # Charged shell pressure (EM-ELEC-SHELL-PRESSURE). Q_shell is GIVEN here, unlike
+    # Q_sphere, which the sphere-potential card is asked for.
+    "Q_shell":  dict(desc="charge spread uniformly over a thin spherical shell (GIVEN)", unit="C",
+                     aliases=["shell_charge", "charge_on_shell"]),
+    "R_shell":  dict(desc="radius of a uniformly charged thin spherical shell", unit="m",
+                     aliases=["shell_radius", "radius_of_shell"]),
+    "sigma_shell": dict(desc="surface charge density on a uniformly charged spherical shell",
+                        unit="C/m^2", aliases=["shell_surface_charge_density"]),
+    "p_shell":  dict(desc="outward electric force PER UNIT AREA on a charged spherical shell "
+                          "(electrostatic pressure, ASKED FOR)", unit="Pa",
+                     aliases=["electrostatic_pressure", "force_per_unit_area_on_shell"]),
+    # Isolated capacitor, gap changed at fixed charge (EM-CAP-ISOLATED-GAP-WORK).
+    "A_plate":  dict(desc="area of EACH plate of a parallel-plate capacitor", unit="m^2",
+                     aliases=["plate_area", "area_of_plates"]),
+    "d_gap_initial": dict(desc="plate separation BEFORE the gap is changed", unit="m",
+                          aliases=["initial_gap", "initial_plate_separation"]),
+    "d_gap_final":   dict(desc="plate separation AFTER the gap is changed", unit="m",
+                          aliases=["final_gap", "final_plate_separation"]),
+    "V_charged": dict(desc="voltage a capacitor was charged to BEFORE being disconnected from "
+                           "the source", unit="V",
+                      aliases=["charging_voltage", "V_before_disconnect"]),
+    "W_gap":    dict(desc="work done by an external agent to change the plate gap of an "
+                          "ISOLATED (disconnected) capacitor (ASKED FOR; negative if it shrinks)",
+                     unit="J", aliases=["work_to_widen_gap", "work_to_separate_plates"]),
+
+    # Leaky dielectric between two conductors (EM-CAP-LEAKY-MEDIUM). New names: C is the
+    # RC card's capacitance INPUT, R is radius-or-resistance, sigma_shell is a charge density.
+    "epsilon_r": dict(desc="dielectric constant (RELATIVE permittivity) of a medium; for "
+                           "'epsilon = 80 epsilon_0' report 80", unit="dimensionless",
+                      aliases=["dielectric_constant", "relative_permittivity"]),
+    "sigma_cond": dict(desc="electrical CONDUCTIVITY of a medium (not resistivity, not a "
+                            "charge density)", unit="1/(ohm*m)",
+                       aliases=["conductivity", "electrical_conductivity"]),
+    "R_leak":   dict(desc="resistance between two conductors THROUGH the medium they are "
+                          "embedded in", unit="ohm",
+                     aliases=["leakage_resistance", "resistance_between_conductors"]),
+    "C_leak":   dict(desc="capacitance between two conductors embedded in a leaky (conducting) "
+                          "dielectric (ASKED FOR)", unit="F",
+                     aliases=["capacitance_between_conductors"]),
+    "tau_relax": dict(desc="charge-relaxation time eps/sigma of a conducting dielectric "
+                           "(ASKED FOR)", unit="s",
+                      aliases=["relaxation_time", "charge_relaxation_time"]),
 
     # --- circuits
     "R1":       dict(desc="first resistance", unit="ohm", aliases=["resistance1", "R_1"]),
@@ -267,8 +425,72 @@ GLOSSARY = {
     # of these 16 cards, not a guarantee -- see SYMBOL_COLLISIONS below.
     "Vc":       dict(desc="voltage across the capacitor", unit="V",
                      aliases=["V_capacitor", "V_C", "capacitor_voltage"]),
+    # Parallel-capacitor and DC-resistance cards (battery P021, P023). Outputs take new
+    # names rather than C / U / R: C is the RC card's capacitance INPUT and R already
+    # carries radius AND resistance, so reusing them would let these cards claim problems
+    # that belong to the RC and series-parallel cards. No bare "n" alias (see n_harmonic).
+    "n_caps":   dict(desc="NUMBER of identical capacitors connected together", unit="dimensionless",
+                     aliases=["number_of_capacitors", "num_capacitors", "n_capacitors"]),
+    "C_each":   dict(desc="capacitance of EACH of several identical capacitors", unit="F",
+                     aliases=["capacitance_each", "each_capacitance", "C_single", "C_individual"]),
+    "C1":       dict(desc="first capacitance in a parallel network", unit="F",
+                     aliases=["capacitance1", "C_1"]),
+    "C2":       dict(desc="second capacitance in a parallel network", unit="F",
+                     aliases=["capacitance2", "C_2"]),
+    "C3":       dict(desc="third capacitance in a parallel network", unit="F",
+                     aliases=["capacitance3", "C_3"]),
+    "C_eq":     dict(desc="total / equivalent capacitance of a capacitor network (ASKED FOR)",
+                     unit="F",
+                     aliases=["equivalent_capacitance", "total_capacitance", "C_total",
+                              "C_parallel", "C_p"]),
+    "U_cap":    dict(desc="electric energy stored in the capacitor(s)", unit="J",
+                     aliases=["stored_energy", "energy_stored", "capacitor_energy", "U_C",
+                              "U_stored"]),
+    "R_dc":     dict(desc="resistance found from a DC voltage and the steady current it drives "
+                          "(R = V/I; inductors and capacitors drop out on steady DC)",
+                     unit="ohm",
+                     aliases=["dc_resistance", "R_ohm", "R_box", "resistance_from_V_and_I"]),
+
+    # Lossless transmission line (EM-TLINE-LOSSLESS). Per-metre outputs take new names:
+    # `C` is the RC card's capacitance INPUT and `L` a wire length.
+    "Z0":       dict(desc="characteristic impedance of a transmission line", unit="ohm",
+                     aliases=["characteristic_impedance", "Z_0", "line_impedance"]),
+    "V_pulse":  dict(desc="voltage AMPLITUDE of a pulse travelling on a transmission line",
+                     unit="V", aliases=["pulse_amplitude", "pulse_voltage"]),
+    "t_pulse":  dict(desc="DURATION of a pulse travelling on a transmission line", unit="s",
+                     aliases=["pulse_duration", "pulse_width", "pulse_length_time"]),
+    "C_per_m":  dict(desc="capacitance PER METRE of a transmission line (ASKED FOR)", unit="F/m",
+                     aliases=["capacitance_per_length", "capacitance_per_meter", "C_prime"]),
+    "L_per_m":  dict(desc="inductance PER METRE of a transmission line (ASKED FOR)", unit="H/m",
+                     aliases=["inductance_per_length", "inductance_per_meter", "L_prime"]),
+    "E_pulse":  dict(desc="energy carried by a pulse on a transmission line (ASKED FOR)",
+                     unit="J", aliases=["pulse_energy", "energy_of_pulse"]),
 
     # --- magnetism / induction
+    # Long solenoid (EM-IND-SOLENOID). Not `L` (wire length) or `R`/`r`; no bare "N" alias,
+    # which reads as newtons or as a particle count.
+    "N_turns":  dict(desc="NUMBER of turns of a coil", unit="dimensionless",
+                     aliases=["number_of_turns", "turns", "num_turns", "N_coil"]),
+    "l_coil":   dict(desc="LENGTH of a solenoid along its axis", unit="m",
+                     aliases=["solenoid_length", "coil_length", "length_of_solenoid"]),
+    "r_coil":   dict(desc="RADIUS of a solenoid's turns (half the diameter)", unit="m",
+                     aliases=["solenoid_radius", "coil_radius", "radius_of_solenoid"]),
+    "L_self":   dict(desc="SELF-inductance of a coil (ASKED FOR)", unit="H",
+                     aliases=["self_inductance", "inductance", "L_inductance"]),
+    # Ring core with an air gap (EM-IND-TOROID-GAP). Own output name, so the long-solenoid
+    # card and this one never compete for one unknown.
+    "A_core":   dict(desc="CROSS-SECTIONAL area of a ring (toroid) core", unit="m^2",
+                     aliases=["core_area", "core_cross_section"]),
+    "r_ring":   dict(desc="MEAN radius of a ring (toroid) core, centre of the ring to the "
+                          "middle of the core", unit="m",
+                     aliases=["ring_radius", "mean_radius", "toroid_radius"]),
+    "gap_width": dict(desc="width of an air gap cut across a ring core (0 if none)", unit="m",
+                      aliases=["air_gap", "gap_length"]),
+    "mu_r":     dict(desc="RELATIVE permeability of a core material (1 for air)",
+                     unit="dimensionless", aliases=["relative_permeability"]),
+    "L_toroid": dict(desc="SELF-inductance of a coil wound on a ring (toroid) core, with or "
+                          "without an air gap (ASKED FOR)", unit="H",
+                     aliases=["toroid_inductance", "inductance_of_toroid"]),
     "B":        dict(desc="magnetic field magnitude", unit="T",
                      aliases=["magnetic_field", "B_field", "flux_density"]),
     "q":        dict(desc="charge of the moving particle", unit="C",
@@ -345,9 +567,10 @@ def normalize_name(name):
 def normalize_parse(knowns, unknowns):
     """Normalize a raw LLM parse onto card vocabulary.
 
-    Returns (knowns, unknowns, report) where report records every rename and every
-    name we could not place -- unrecognized names are NOT silently dropped, because a
-    dropped known becomes a mysterious closure gap three stages later."""
+    Returns (knowns, unknowns, report) where report records every rename, every known
+    dropped because it restates a card's assumption, and every name we could not
+    place -- unrecognized names are NOT silently dropped, because a dropped known
+    becomes a mysterious closure gap three stages later."""
     norm_knowns, norm_unknowns = {}, []
     renamed, unrecognized = {}, []
 
@@ -375,7 +598,72 @@ def normalize_parse(knowns, unknowns):
         norm_knowns["V"] = norm_knowns.pop("V0")
         renamed["V0"] = "V"
 
-    return norm_knowns, norm_unknowns, {"renamed": renamed, "unrecognized": unrecognized}
+    # Context renames for reasonable parses that keep the problem's own letters (battery
+    # alternatives, tests/battery/OFFLINE.md). Each one fires only on an unknown that no
+    # card can produce under its old name, so no problem that routes today can route
+    # differently. normalize_parse() never sees the problem text, so each condition is
+    # on the parse alone and is kept as narrow as the card it leads to.
+    given = set(norm_knowns) - set(CONSTANTS)
+    dropped = {}  # name -> value, for knowns that restate a card's own assumption
+
+    # P020: "radius R, potential V, find the charge Q". No card outputs Q (it is an INPUT
+    # of the point-field and Gauss cards), so an asked Q is a dead end today. Fires only
+    # when R and V are the ONLY given quantities: the Gauss card's problems give Q, r_in
+    # and r_out; a capacitor's charge needs C; a thermo problem with volume V has P, n,
+    # T... V must be the parse's own letter V: one reached from V0, "voltage" or
+    # "battery_voltage" is a circuit's source, and R from "resistance" is a resistor.
+    # And never when R is the gas constant 8.314 (a thermo parse writing R itself).
+    raw_given = {n.strip() for n in knowns if normalize_name(n)[0] not in CONSTANTS}
+    if ("Q" in norm_unknowns and given == {"R", "V"}
+            and raw_given <= {"R", "radius", "sphere_radius", "V"}
+            and not _near(norm_knowns["R"], CONSTANTS_GAS_R)):
+        for old, new in (("R", "R_sphere"), ("V", "V_surface")):
+            norm_knowns[new] = norm_knowns.pop(old)
+            renamed[old] = new
+        norm_unknowns = ["Q_sphere" if u == "Q" else u for u in norm_unknowns]
+        renamed["Q"] = "Q_sphere"
+
+    # P023: "connected to a battery V, current I, find the resistor R". No card outputs R
+    # (it is the radius or resistance INPUT of the torque, Gauss, RC and escape cards).
+    # Fires only when V and I are the ONLY given quantities: no capacitance (RC card), no
+    # R1..R3 (series-parallel card), no inductance or frequency (an AC impedance is not
+    # V/I of a resistor), and R itself not given. Not when the asked name was "radius".
+    asked_r = {u.strip() for u in unknowns if normalize_name(u)[0] == "R"}
+    if ("R" in norm_unknowns and given == {"V", "I"}
+            and not asked_r & {"radius", "disk_radius", "sphere_radius"}):
+        norm_unknowns = ["R_dc" if u == "R" else u for u in norm_unknowns]
+        renamed["R"] = "R_dc"
+
+    # P018: wave speed on a string asked as v_wave. v_wave is only ever an INPUT (tube,
+    # transmission line, point source); the string card answers v. L_string appears on
+    # string cards only, so it pins the problem to a string fixed at both ends.
+    if "v_wave" in norm_unknowns and "L_string" in given and "v" not in norm_unknowns:
+        norm_unknowns = ["v" if u == "v_wave" else u for u in norm_unknowns]
+        renamed["v_wave"] = "v"
+
+    # P006: "collides with a stationary cart" parsed as v2 = 0. The inelastic card already
+    # assumes the second object starts at rest, so v2 = 0 says nothing new and is dropped.
+    # Any other v2 stays unrecognized: the card would ignore a moving second cart, so that
+    # answer must keep its Needs review badge.
+    v2 = norm_knowns.get("v2")
+    if ("v2" in unrecognized and {"m1", "m2", "v1"} <= given
+            and isinstance(v2, (int, float)) and not isinstance(v2, bool) and v2 == 0):
+        del norm_knowns["v2"]
+        unrecognized.remove("v2")
+        dropped["v2"] = 0
+
+    return norm_knowns, norm_unknowns, {"renamed": renamed, "unrecognized": unrecognized,
+                                        "dropped": dropped}
+
+
+CONSTANTS_GAS_R = 8.314462618  # J/(mol K); only used to refuse R = gas constant above
+
+
+def _near(value, target, rel=1e-3):
+    """True when value is a number within rel of target (symbols and text never are)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return abs(value - target) <= rel * abs(target)
 
 
 def inject_constants(knowns, unknowns=None, cards=None):
@@ -454,6 +742,20 @@ NAMED_OBJECTS = {
         "values": {"v0": 0},  # fill from the book: 0
         "source": "TODO: book title, edition, page",
     },
+    "fundamental": {
+        # Harmonic number of a string or pipe (battery P018): the fundamental is n = 1.
+        # Fills ONLY a missing n_harmonic, never replaces one the parse gave
+        # ("only_if_missing"), and is not found at all when the text names any other
+        # harmonic, an overtone or a mode ("unless"): "third harmonic" or "first
+        # overtone" must never become 1. Nor "fundamental charge/constant/...", which
+        # is not about a harmonic (same exclusions as grounding's harmonic words).
+        "words": ["fundamental"],
+        "unless": r"\b(?:harmonics?|overtones?|modes?|fundamentals)\b"
+                  r"|\bfundamental\s{1,3}(?:charge|constant|unit|force|law|theorem|particle)",
+        "only_if_missing": True,
+        "values": {"n_harmonic": 1},
+        "source": "definition: the fundamental is the first harmonic, n = 1",
+    },
 }
 
 
@@ -462,6 +764,8 @@ def _found_objects(problem_text):
     plural allowed, so 'electronic' does not match 'electron'."""
     found = {}
     for key, obj in NAMED_OBJECTS.items():
+        if obj.get("unless") and re.search(obj["unless"], problem_text, re.IGNORECASE):
+            continue
         for word in obj["words"]:
             m = re.search(rf"\b{re.escape(word)}s?\b", problem_text, re.IGNORECASE)
             if m:
@@ -498,6 +802,8 @@ def inject_named_objects(problem_text, knowns, unknowns, cards, sources=None):
         offers = [k for k in found if name in NAMED_OBJECTS[k]["values"]]
         if not offers:
             continue
+        if name in knowns and any(NAMED_OBJECTS[k].get("only_if_missing") for k in offers):
+            continue  # this object only fills a gap; a parsed value always stays
         if name in knowns and re.search(r"\d", sources.get(name) or ""):
             continue  # stated in the problem; keep it
         if len(offers) > 1:

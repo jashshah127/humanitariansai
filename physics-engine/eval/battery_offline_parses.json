@@ -1,0 +1,418 @@
+{
+  "about": "Hand-written CORRECT parses for the 23 physics battery cases (tests/battery/cases.json, P001-P023), used by eval/battery_offline.py. Each 'parse' is the JSON a well-behaved parse model would return for the case's question under the real parse prompt (engine/parse.py PARSE_PROMPT): canonical names from engine/variable_glossary.py, values converted to SI (theta_deg stays in degrees), sources quoted exactly from the question, no physical constants, no values hidden in words (proton, Earth, perpendicular) since the engine fills those itself. 'answer_keys' maps a case's expected symbol to the engine's answer key where the two differ. 'how' says where each value comes from. 'alternatives' are other reasonable parses; they are replayed for information only and do not count toward the pass total. Written from the question text and the glossary, never from what the engine returns.",
+  "cases": {
+    "P001": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "v0": {"value": 0, "source": "starts from rest"},
+          "a": {"value": 2.5, "source": "accelerates uniformly at 2.5 m/s^2"},
+          "t": {"value": 12, "source": "for 12 s"}
+        },
+        "unknowns": ["v", "s"]
+      },
+      "how": "'starts from rest' -> v0 = 0 (the prompt asks for this explicitly); 2.5 m/s^2 -> a; 12 s -> t. Final speed -> v, distance -> s."
+    },
+    "P002": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "v0": {"value": 25, "source": "at 25 m/s"},
+          "theta_deg": {"value": 40, "source": "40 degrees"}
+        },
+        "unknowns": ["t_flight", "h_max", "range_"]
+      },
+      "answer_keys": {"range": "range_"},
+      "how": "25 m/s -> v0; 40 degrees -> theta_deg (kept in degrees). g is stated as 9.8 but the prompt says never to report g; the engine injects 9.8 itself.",
+      "alternatives": [
+        {
+          "why": "A model may report the stated g anyway, since the problem writes it out.",
+          "parse": {
+            "topic_hint": "Mechanics",
+            "knowns": {
+              "v0": {"value": 25, "source": "at 25 m/s"},
+              "theta_deg": {"value": 40, "source": "40 degrees"},
+              "g": {"value": 9.8, "source": "g=9.8 m/s^2"}
+            },
+            "unknowns": ["t_flight", "h_max", "range_"]
+          }
+        }
+      ]
+    },
+    "P003": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "m1": {"value": 4, "source": "4 kg"},
+          "m2": {"value": 6, "source": "6 kg"}
+        },
+        "unknowns": ["a", "T"]
+      },
+      "how": "4 kg -> m1 (lighter), 6 kg -> m2 (heavier), as the glossary describes them. Acceleration -> a, tension -> T. g is not stated; the engine injects 9.8."
+    },
+    "P004": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "theta_deg": {"value": 30, "source": "30 degree incline"},
+          "mu": {"value": 0.2, "source": "kinetic friction coefficient 0.2"},
+          "d": {"value": 4, "source": "sliding 4 m"},
+          "v0": {"value": 0, "source": "Starting from rest"}
+        },
+        "unknowns": ["a", "v"]
+      },
+      "how": "30 degree -> theta_deg; 0.2 -> mu; 4 m -> d (the glossary's 'distance slid (incline problems)'); 'Starting from rest' -> v0 = 0, stated because the prompt says to. The incline card does not use v0."
+    },
+    "P005": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "m": {"value": 2, "source": "2 kg"},
+          "k": {"value": 500, "source": "k=500 N/m"},
+          "x": {"value": 0.15, "source": "0.15 m"}
+        },
+        "unknowns": ["v"]
+      },
+      "how": "2 kg -> m; k=500 N/m -> k; compressed by 0.15 m -> x. Speed when released -> v."
+    },
+    "P006": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "m1": {"value": 3, "source": "3 kg"},
+          "v1": {"value": 4, "source": "4 m/s"},
+          "m2": {"value": 5, "source": "5 kg"}
+        },
+        "unknowns": ["vf", "dKE"]
+      },
+      "how": "3 kg cart at 4 m/s -> m1, v1; stationary 5 kg cart -> m2. Final velocity -> vf, kinetic energy lost -> dKE. The glossary has no v2, so a model told to use only glossary names leaves 'stationary' out.",
+      "alternatives": [
+        {
+          "why": "A model may still state the second cart's speed as v2 = 0 ('stationary'); v2 is not a glossary name.",
+          "parse": {
+            "topic_hint": "Mechanics",
+            "knowns": {
+              "m1": {"value": 3, "source": "3 kg"},
+              "v1": {"value": 4, "source": "4 m/s"},
+              "m2": {"value": 5, "source": "5 kg"},
+              "v2": {"value": 0, "source": "stationary"}
+            },
+            "unknowns": ["vf", "dKE"]
+          }
+        }
+      ]
+    },
+    "P007": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "M": {"value": 2, "source": "M=2 kg"},
+          "R": {"value": 0.25, "source": "R=0.25 m"},
+          "tau": {"value": 0.6, "source": "0.6 N*m"},
+          "t": {"value": 5, "source": "5 s"}
+        },
+        "unknowns": ["alpha", "omega"]
+      },
+      "how": "M=2 kg -> M (extended body); R=0.25 m -> R (disk radius); torque 0.6 N*m -> tau (given torque); 5 s -> t. 'at rest' means starting angular speed 0, which the disk card assumes."
+    },
+    "P008": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "h": {"value": 500000, "source": "500 km altitude"}
+        },
+        "unknowns": ["v", "T"]
+      },
+      "how": "500 km altitude -> h = 5e5 m. Earth's mass and radius are not written as numbers; the engine fills M and Re from the named object 'Earth'. Orbital speed -> v, period -> T.",
+      "alternatives": [
+        {
+          "why": "A model may supply Earth's mass and radius itself, quoting 'Earth's mass and radius' (no number in the quote, so the engine replaces them with its table values).",
+          "parse": {
+            "topic_hint": "Mechanics",
+            "knowns": {
+              "h": {"value": 500000, "source": "500 km altitude"},
+              "M": {"value": 5.972e24, "source": "Earth's mass"},
+              "Re": {"value": 6371000, "source": "Earth's mass and radius"}
+            },
+            "unknowns": ["v", "T"]
+          }
+        }
+      ]
+    },
+    "P009": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "q1_abs": {"value": 3e-6, "source": "+3 uC"},
+          "q2_abs": {"value": 5e-6, "source": "-5 uC"},
+          "r": {"value": 0.2, "source": "0.2 m"}
+        },
+        "unknowns": ["F"]
+      },
+      "how": "+3 uC and -5 uC -> magnitudes q1_abs = 3e-6 C, q2_abs = 5e-6 C (the prompt says charges go in as magnitudes); separated by 0.2 m -> r. Force -> F."
+    },
+    "P010": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "Q": {"value": 8e-6, "source": "+8 uC"},
+          "r": {"value": 0.5, "source": "0.5 m"}
+        },
+        "unknowns": ["E"]
+      },
+      "how": "+8 uC -> Q = 8e-6 C (the glossary's 'source charge creating a field'); 0.5 m -> r. Electric field -> E."
+    },
+    "P011": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "R": {"value": 0.1, "source": "R=0.1 m"},
+          "Q": {"value": 4e-6, "source": "Q=4 uC"},
+          "r_in": {"value": 0.05, "source": "r=0.05 m"},
+          "r_out": {"value": 0.3, "source": "r=0.3 m"}
+        },
+        "unknowns": ["E_in", "E_out"]
+      },
+      "how": "R=0.1 m -> R (sphere radius); Q=4 uC -> Q = 4e-6 C; r=0.05 m is inside R -> r_in; r=0.3 m is outside -> r_out. Fields there -> E_in, E_out."
+    },
+    "P012": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "R1": {"value": 4, "source": "4 ohm"},
+          "R2": {"value": 6, "source": "6 ohm"},
+          "R3": {"value": 12, "source": "12 ohm"},
+          "V": {"value": 12, "source": "12 V source"}
+        },
+        "unknowns": ["R_eq", "I_branch1", "I_branch2"]
+      },
+      "how": "4 ohm and 6 ohm in series -> R1, R2; 12 ohm in parallel -> R3; 12 V source -> V. R_eq -> R_eq; branch currents -> I_branch1 (series pair) and I_branch2 (12 ohm).",
+      "alternatives": [
+        {
+          "why": "Live run 2026-12-09 suggests the model read the source as V0 (the RC battery name); normalize_parse now renames V0 -> V when no capacitance is given.",
+          "parse": {
+            "topic_hint": "E&M",
+            "knowns": {
+              "R1": {"value": 4, "source": "4 ohm"},
+              "R2": {"value": 6, "source": "6 ohm"},
+              "R3": {"value": 12, "source": "12 ohm"},
+              "V0": {"value": 12, "source": "12 V source"}
+            },
+            "unknowns": ["R_eq", "I_branch1", "I_branch2"]
+          }
+        }
+      ]
+    },
+    "P013": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "R": {"value": 2000, "source": "2 kOhm"},
+          "C": {"value": 0.0001, "source": "100 uF"},
+          "V0": {"value": 9, "source": "9 V battery"}
+        },
+        "unknowns": ["tau", "Vc"]
+      },
+      "how": "2 kOhm -> R = 2000 ohm; 100 uF -> C = 1e-4 F (both are the prompt's own conversion examples); 9 V battery -> V0 (the RC battery voltage). tau is ASKED for here; V_C -> Vc."
+    },
+    "P014": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "v": {"value": 2000000, "source": "2e6 m/s"},
+          "B": {"value": 0.5, "source": "0.5 T"}
+        },
+        "unknowns": ["r", "T"]
+      },
+      "how": "2e6 m/s -> v; 0.5 T -> B. The proton's charge and mass are not written as numbers; the engine fills q and m from the named object 'proton'. Radius -> r, period -> T."
+    },
+    "P015": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "I": {"value": 5, "source": "I=5 A"},
+          "L": {"value": 0.3, "source": "L=0.3 m"},
+          "B": {"value": 0.8, "source": "0.8 T"}
+        },
+        "unknowns": ["F"]
+      },
+      "how": "I=5 A -> I (given current); L=0.3 m -> L (wire length); 0.8 T -> B. 'perpendicular' -> theta_deg = 90 is filled by the engine's named-object table. Force -> F.",
+      "alternatives": [
+        {
+          "why": "A model may write the angle itself, quoting 'perpendicular' (no number in the quote, so the engine uses its table value 90).",
+          "parse": {
+            "topic_hint": "E&M",
+            "knowns": {
+              "I": {"value": 5, "source": "I=5 A"},
+              "L": {"value": 0.3, "source": "L=0.3 m"},
+              "B": {"value": 0.8, "source": "0.8 T"},
+              "theta_deg": {"value": 90, "source": "perpendicular"}
+            },
+            "unknowns": ["F"]
+          }
+        }
+      ]
+    },
+    "P016": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "r": {"value": 0.05, "source": "r=0.05 m"},
+          "dBdt": {"value": 0.2, "source": "0.2 T/s"}
+        },
+        "unknowns": ["EMF"]
+      },
+      "how": "r=0.05 m -> r (loop radius); changing at 0.2 T/s -> dBdt. Induced EMF -> EMF."
+    },
+    "P017": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "theta_deg": {"value": 30, "source": "30 degrees"},
+          "v0": {"value": 1.5, "source": "1.5 m/s"},
+          "mu": {"value": 0.14433756729740643, "source": "mu = sqrt(3)/12"}
+        },
+        "unknowns": ["t_stop"]
+      },
+      "answer_keys": {"t1": "t_stop"},
+      "how": "30 degrees -> theta_deg; initial velocity 1.5 m/s -> v0; mu = sqrt(3)/12 -> mu = 0.144338. 'time t1 at which the brick reaches its highest point' -> t_stop, whose glossary aliases include time_to_highest_point.",
+      "alternatives": [
+        {
+          "why": "A model may keep the problem's own name t1 for the unknown; t1 is not a glossary name or alias.",
+          "parse": {
+            "topic_hint": "Mechanics",
+            "knowns": {
+              "theta_deg": {"value": 30, "source": "30 degrees"},
+              "v0": {"value": 1.5, "source": "1.5 m/s"},
+              "mu": {"value": 0.14433756729740643, "source": "mu = sqrt(3)/12"}
+            },
+            "unknowns": ["t1"]
+          }
+        }
+      ]
+    },
+    "P018": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "L_string": {"value": 0.5, "source": "length of 0.5 m"},
+          "f": {"value": 200, "source": "200 Hz"},
+          "n_harmonic": {"value": 1, "source": "fundamental frequency"}
+        },
+        "unknowns": ["v"]
+      },
+      "how": "violin string 0.5 m -> L_string (the glossary names violins); 200 Hz -> f; 'fundamental' -> n_harmonic = 1. Speed of transverse pulses -> v.",
+      "alternatives": [
+        {
+          "why": "A model may not turn 'fundamental' into a number and leave n_harmonic out.",
+          "parse": {
+            "topic_hint": "Mechanics",
+            "knowns": {
+              "L_string": {"value": 0.5, "source": "length of 0.5 m"},
+              "f": {"value": 200, "source": "200 Hz"}
+            },
+            "unknowns": ["v"]
+          }
+        },
+        {
+          "why": "A model may ask for the wave speed as v_wave ('propagation speed of a wave'), which the string card does not produce.",
+          "parse": {
+            "topic_hint": "Mechanics",
+            "knowns": {
+              "L_string": {"value": 0.5, "source": "length of 0.5 m"},
+              "f": {"value": 200, "source": "200 Hz"},
+              "n_harmonic": {"value": 1, "source": "fundamental frequency"}
+            },
+            "unknowns": ["v_wave"]
+          }
+        }
+      ]
+    },
+    "P019": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "q_abs": {"value": 2e-6, "source": "q = 2 uC"},
+          "d_plane": {"value": 0.1, "source": "a = 10 cm"}
+        },
+        "unknowns": ["F"]
+      },
+      "how": "q = 2 uC -> q_abs = 2e-6 C (single charge near a plane); a = 10 cm -> d_plane = 0.1 m. Force -> F."
+    },
+    "P020": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "R_sphere": {"value": 0.01, "source": "radius of 1 cm"},
+          "V_surface": {"value": 100, "source": "potential of 100 V"}
+        },
+        "unknowns": ["Q_sphere"]
+      },
+      "answer_keys": {"Q": "Q_sphere"},
+      "how": "radius of 1 cm -> R_sphere = 0.01 m (glossary alias bubble_radius); potential of 100 V -> V_surface. Charge Q on the bubble -> Q_sphere (alias bubble_charge).",
+      "alternatives": [
+        {
+          "why": "A model may keep the problem's own letters: R for the radius, V for the potential and Q for the charge.",
+          "parse": {
+            "topic_hint": "E&M",
+            "knowns": {
+              "R": {"value": 0.01, "source": "radius of 1 cm"},
+              "V": {"value": 100, "source": "potential of 100 V"}
+            },
+            "unknowns": ["Q"]
+          }
+        }
+      ]
+    },
+    "P021": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "n_caps": {"value": 4, "source": "Four capacitors"},
+          "C_each": {"value": 1e-6, "source": "1 uF each"},
+          "V": {"value": 200, "source": "200 V"}
+        },
+        "unknowns": ["C_eq", "U_cap"]
+      },
+      "answer_keys": {"C": "C_eq", "U": "U_cap"},
+      "how": "Four -> n_caps = 4; 1 uF each -> C_each = 1e-6 F; charged to 200 V -> V. Total capacitance -> C_eq (alias total_capacitance); energy stored -> U_cap (alias energy_stored)."
+    },
+    "P022": {
+      "parse": {
+        "topic_hint": "Mechanics",
+        "knowns": {
+          "f_source": {"value": 440, "source": "440 Hz"},
+          "v_away_wall": {"value": 1.2, "source": "1.2 m/s"},
+          "v_sound": {"value": 330, "source": "330 m/s"}
+        },
+        "unknowns": ["f_beat"]
+      },
+      "how": "tuning fork 440 Hz -> f_source; walking away from a wall at 1.2 m/s -> v_away_wall (positive = away); speed of sound 330 m/s -> v_sound. Beat frequency -> f_beat."
+    },
+    "P023": {
+      "parse": {
+        "topic_hint": "E&M",
+        "knowns": {
+          "V": {"value": 1.5, "source": "1.5 V"},
+          "I": {"value": 0.0015, "source": "1.5 mA"}
+        },
+        "unknowns": ["R_dc"]
+      },
+      "answer_keys": {"R": "R_dc"},
+      "how": "1.5 V battery -> V; 1.5 mA -> I = 0.0015 A. 'value of the resistor R' on a DC battery -> R_dc (glossary: resistance from a DC voltage and steady current; alias R_box). L and C have no values and are left out.",
+      "alternatives": [
+        {
+          "why": "The problem names the unknown R, and the glossary's R covers 'resistance' too; a model may ask for R.",
+          "parse": {
+            "topic_hint": "E&M",
+            "knowns": {
+              "V": {"value": 1.5, "source": "1.5 V"},
+              "I": {"value": 0.0015, "source": "1.5 mA"}
+            },
+            "unknowns": ["R"]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1350,6 +1350,74 @@ def partial_closure_rules():
     return True, "asked unknown answered without unneeded inputs; needed input missing -> still declines"
 
 
+def relative_residual_rules():
+    """The residual check is relative to the size of the equation's terms. An absolute
+    1e-4 flagged a correct 3.6e16 Pa on rounding (DEV CE-38), passed any wrong answer
+    below 1e-4, and the partial path flagged a correct answer on a 6e-27 float residual."""
+    import sympy as sp
+    from formula_kb import ALL_CARDS
+    from models import FormulaCard
+    from pipeline import solve_physics_problem, verify, _solve_and_verify_partial
+    from variable_glossary import CONSTANTS
+    cards = {c.id: c for c in ALL_CARDS}
+
+    def residual_ok(card_id, knowns, solved):
+        return verify(cards[card_id], knowns, solved)["residual_check"]["ok"]
+
+    def off_by_1pct(answer, name):
+        wrong = dict(answer)
+        wrong[name] *= 1.01
+        return wrong
+
+    # Large: 1 C on a 1 cm shell, p = sigma^2/(2 eps0) ~ 3.6e16 Pa, residual ~2 Pa.
+    shell = {"epsilon_0": CONSTANTS["epsilon_0"], "Q_shell": 1.0, "R_shell": 0.01}
+    r = solve_physics_problem("ci", "", shell, ["p_shell"])
+    if r["verify"] is None or r["verify"]["status"] != "verified":
+        return False, f"3.6e16 Pa shell pressure not verified: {r['verify']}"
+    p_right = {"sigma_shell": 1.0 / (4 * 3.141592653589793 * 1e-4),
+               "p_shell": r["final_answer"]["p_shell"]}
+    if residual_ok("EM-ELEC-SHELL-PRESSURE", shell, off_by_1pct(p_right, "p_shell")):
+        return False, "shell pressure 1% too big passed the residual check"
+    # Tiny: four 1 fF capacitors in parallel at 2 V -> 4e-15 F, 8e-15 J. Under the old
+    # absolute 1e-4 any value this small passed.
+    caps = {"n_caps": 4, "C_each": 1e-15, "V": 2.0}
+    r = solve_physics_problem("ci", "", caps, ["C_eq", "U_cap"])
+    if r["verify"]["status"] != "verified" or abs(r["final_answer"]["C_eq"] - 4e-15) > 1e-27:
+        return False, f"femtofarad caps not verified: {r['final_answer']} {r['verify']['status']}"
+    for name in ("C_eq", "U_cap"):
+        if residual_ok("EM-CAP-PARALLEL-IDENTICAL", caps, off_by_1pct(r["final_answer"], name)):
+            return False, f"femtofarad {name} 1% off passed the residual check"
+    # Near zero: v = v0 + a t = 0.3 - 0.1 x 3 is -5.6e-17 in floats; exact 0 is right too,
+    # judged against the terms v0 and a t, while 1% of them (0.003) is wrong.
+    kin = {"v0": 0.3, "a": -0.1, "t": 3.0}
+    if not residual_ok("MECH-KIN-1D", kin, {"v": 0.0, "s": 0.45}):
+        return False, "v = 0 (exact answer, float noise in the equation) flagged"
+    if residual_ok("MECH-KIN-1D", kin, {"v": 0.003, "s": 0.45}):
+        return False, "v = 0.003 for an exact 0 passed the residual check"
+    # Partial path: a card built straight from floats (not _subs_inputs) whose asked
+    # unknown 1/(Z0 v) differs from the cached solution's (1/Z0)(1/v) by 6e-27.
+    S = sp.Symbol
+
+    def eqs(k):
+        return [sp.Eq(S("C_ci"), 1 / (k["Z0"] * k["v_wave"])),
+                sp.Eq(S("E_ci"), k["V_pulse"] ** 2 * k["t_pulse"] / k["Z0"])]
+    card = FormulaCard(id="CI-PARTIAL-FLOAT", name="ci", topic="E&M", subtopic="Circuits",
+                       applicability="ci", required_knowns=["Z0", "v_wave", "V_pulse", "t_pulse"],
+                       solves_for=["C_ci", "E_ci"], build_equations=eqs,
+                       output_units={"C_ci": "F/m", "E_ci": "J"}, pitfalls="",
+                       must_be_positive=["C_ci"], verify_fn=None)
+    line = {"Z0": 75.0, "v_wave": 2.3e8}
+    answer, _, vr = _solve_and_verify_partial(card, line, ["C_ci"], ["V_pulse", "t_pulse"])
+    if vr["status"] != "verified":
+        return False, f"partial answer flagged on float rounding: {vr['residual_check']}"
+    wrong = {"C_ci": answer["C_ci"] * 1.01, "E_ci": S("V_pulse") ** 2 * S("t_pulse") / 75.0}
+    if verify(card, {**line, "V_pulse": S("V_pulse"), "t_pulse": S("t_pulse")}, wrong,
+              symbolic_mode=True)["residual_check"]["ok"]:
+        return False, "partial answer 1% off passed the residual check"
+    return True, ("3.6e16 Pa, 4e-15 F, an exact 0 and a partial answer with a 6e-27 float "
+                  "residual verify; 1% off fails at every scale")
+
+
 def book_checked_cards():
     """New cards are tested against values checked in a textbook, not against themselves."""
     from pipeline import solve_physics_problem
@@ -1379,6 +1447,755 @@ def book_checked_cards():
                   "3.12; a two-charge parse missing q2 still declines")
 
 
+def book_checked_em_cards():
+    """Capacitor, charged-sphere and DC-Ohm cards (battery P020, P021, P023), each checked
+    against the battery's expected value AND a worked OpenStax University Physics Vol. 2
+    example, plus a missing-input decline and a no-stealing check on existing problems."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    ke = CONSTANTS["k_e"]
+
+    def solved(card_id, knowns, unknowns, want, rel=None, abs_tol=None, label=""):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = r["final_answer"].get(name)
+            tol = abs_tol if abs_tol is not None else rel * abs(value)
+            if got is None or abs(got - value) > tol:
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    problems = [
+        # Battery P021: four 1 uF in parallel at 200 V -> 4 uF, 0.08 J (rel tol 0.001).
+        solved("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 4, "C_each": 1e-6, "V": 200},
+               ["C_eq", "U_cap"], {"C_eq": 4e-6, "U_cap": 0.08}, rel=1e-3, label="P021"),
+        # OpenStax Vol. 2 Example 8.9 (defibrillator): 8.00 uF at 1.00e4 V stores 4.00e2 J.
+        # https://openstax.org/books/university-physics-volume-2/pages/8-3-energy-stored-in-a-capacitor
+        solved("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 1, "C_each": 8.00e-6, "V": 1.00e4},
+               ["U_cap"], {"U_cap": 4.00e2}, abs_tol=0.5, label="OpenStax 8.9"),
+        # OpenStax Vol. 2 Example 8.5: 1.0, 5.0, 8.0 uF in parallel -> Cp = 14.0 uF. No V is
+        # given, so this goes through partial closure (C_eq does not need V).
+        # https://openstax.org/books/university-physics-volume-2/pages/8-2-capacitors-in-series-and-in-parallel
+        solved("EM-CAP-PARALLEL-THREE", {"C1": 1.0e-6, "C2": 5.0e-6, "C3": 8.0e-6},
+               ["C_eq"], {"C_eq": 14.0e-6}, abs_tol=0.05e-6, label="OpenStax 8.5"),
+        # Battery P020: soap bubble r = 1 cm at 100 V -> Q = 1.11265e-10 C (rel tol 0.005).
+        solved("EM-ELEC-SPHERE-POTENTIAL", {"k_e": ke, "R_sphere": 0.01, "V_surface": 100},
+               ["Q_sphere"], {"Q_sphere": 1.11265e-10}, rel=5e-3, label="P020"),
+        # OpenStax Vol. 2 Example 7.11 (Van de Graaff): R = 0.125 m at 100 kV -> 1.39e-6 C,
+        # held to its 3 printed significant figures.
+        # https://openstax.org/books/university-physics-volume-2/pages/7-3-calculations-of-electric-potential
+        solved("EM-ELEC-SPHERE-POTENTIAL", {"k_e": ke, "R_sphere": 0.125, "V_surface": 100e3},
+               ["Q_sphere"], {"Q_sphere": 1.39e-6}, abs_tol=0.005e-6, label="OpenStax 7.11"),
+        # Battery P023: 1.5 V drives 1.5 mA through the box on steady DC -> 1000 ohm.
+        solved("EM-CIRC-OHM-DC", {"V": 1.5, "I": 1.5e-3}, ["R_dc"], {"R_dc": 1000.0},
+               rel=1e-3, label="P023"),
+        # OpenStax Vol. 2 Example 9.8(a): 9.00 V, 3.00 mA -> R = 3.00 kOhm.
+        # https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law
+        solved("EM-CIRC-OHM-DC", {"V": 9.00, "I": 3.00e-3}, ["R_dc"], {"R_dc": 3.00e3},
+               abs_tol=5.0, label="OpenStax 9.8a"),
+        # Missing an input the asked unknown needs -> still declines, never guesses.
+        declines({"n_caps": 4, "V": 200}, ["C_eq", "U_cap"], "parallel caps without C_each"),
+        declines({"n_caps": 4, "C_each": 1e-6}, ["U_cap"], "stored energy without V"),
+        declines({"C1": 1e-6, "C2": 5e-6}, ["C_eq"], "only two of three capacitances"),
+        declines({"k_e": ke, "R_sphere": 0.01}, ["Q_sphere"], "sphere charge without V"),
+        declines({"V": 1.5}, ["R_dc"], "Ohm's law without I"),
+        # Existing problems route exactly as before: golden-set EM-004 and EM-005.
+        solved("EM-CIRC-SERIES-PARALLEL", {"R1": 4, "R2": 6, "R3": 12, "V": 12},
+               ["R_series", "R_eq", "I_total", "I_branch1", "I_branch2"],
+               {"R_eq": 60 / 11, "I_total": 2.2}, rel=1e-9, label="golden EM-004"),
+        solved("EM-CIRC-RC-CHARGE-1TAU", {"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"],
+               {"tau": 0.2}, rel=1e-9, label="golden EM-005"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    new_ids = {"EM-CAP-PARALLEL-IDENTICAL", "EM-CAP-PARALLEL-THREE",
+               "EM-ELEC-SPHERE-POTENTIAL", "EM-CIRC-OHM-DC"}
+    for kn, unk in [({"R1": 4, "R2": 6, "R3": 12, "V": 12}, ["R_eq", "I_total"]),
+                    ({"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"])]:
+        seen = set(solve_physics_problem("ci", "", kn, unk)["retrieve"]["candidates_considered"])
+        if seen & new_ids:
+            return False, f"new card retrieved for an existing problem: {seen & new_ids}"
+    return True, ("parallel caps, sphere charge and DC Ohm cards match battery P020/P021/P023 "
+                  "and OpenStax 7.11, 8.5, 8.9, 9.8a; missing inputs decline; series-parallel "
+                  "and RC problems route as before")
+
+
+def book_checked_mech_wave_cards():
+    """Battery 2026-12-09 cards P017, P018, P022: each checked against the battery's worked
+    value AND a printed textbook value, verified, declining when an input is missing, and
+    leaving the nearest existing card's problem routed exactly as before."""
+    import math
+    from pipeline import solve_physics_problem
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def card_of(r):
+        return r["retrieve"].get("matched")
+
+    def near(got, want, rel=None, abs_=None):
+        tol = abs_ if abs_ is not None else rel * abs(want)
+        return got is not None and abs(got - want) <= tol
+
+    # ---- WAVE-STRING-FIXED (P018). OpenStax University Physics Vol. 1, Example 16.7,
+    # eqs. 16.15 (lambda_n = 2L/n) and 16.16 (f_n = n v/2L): L = 2.00 m, v = 57.15 m/s,
+    # printed lambda = 4.00, 2.00, 1.333 m and f = 14.29, 28.58, 42.87 Hz. Feeding the
+    # printed f_n back must return v = 57.15 m/s (0.1% covers the book's 4-figure rounding).
+    for n, f_n, lam in [(1, 14.29, 4.00), (2, 28.58, 2.00), (3, 42.87, 1.333)]:
+        r = run({"L_string": 2.00, "n_harmonic": n, "f": f_n}, ["v", "lambda_"])
+        a = r["final_answer"] or {}
+        if card_of(r) != "WAVE-STRING-FIXED" or not near(a.get("v"), 57.15, rel=1e-3) \
+                or not near(a.get("lambda_"), lam, abs_=5e-4):
+            return False, f"string card vs OpenStax 16.7 (n={n}): {r['route']} {a}"
+        if r["verify"]["status"] != "verified":
+            return False, f"string card OpenStax n={n} not verified"
+    # Battery P018: violin string, L = 0.5 m, fundamental 200 Hz -> v = 200 m/s (tol 0.1%).
+    r = run({"L_string": 0.5, "n_harmonic": 1, "f": 200.0}, ["v"])
+    if card_of(r) != "WAVE-STRING-FIXED" or not near((r["final_answer"] or {}).get("v"), 200.0, rel=1e-3) \
+            or r["verify"]["status"] != "verified":
+        return False, f"battery P018: {r['route']} {r['final_answer']}"
+    # Missing the frequency: must decline. A PIPE length `L` must not reach the string card.
+    if run({"L_string": 0.5, "n_harmonic": 1}, ["v"])["route"] != "no_deterministic_path":
+        return False, "string card answered v without f"
+    if run({"L": 0.5, "n_harmonic": 1, "f": 200.0}, ["v"])["route"] != "no_deterministic_path":
+        return False, "a pipe length L reached the string card"
+    # Nearest cards unchanged: v = f*lambda still WAVE-BASIC-RELATION alone; a pipe problem
+    # (v, L, n -> f) is still the open/closed pipe arbitration it was, string card not asked.
+    r = run({"f": 200.0, "lambda_": 1.0}, ["v"])
+    if card_of(r) != "WAVE-BASIC-RELATION" or r["final_answer"] != {"v": 200.0}:
+        return False, f"v = f*lambda problem rerouted: {r['route']} {card_of(r)}"
+    r = run({"v": 343.0, "L": 0.5, "n_harmonic": 1}, ["f"])
+    if (r["route"] != "ambiguous_multiple_deterministic_paths"
+            or r["retrieve"]["multiple_matched"] != ["WAVE-PIPE-OPEN", "WAVE-PIPE-CLOSED"]
+            or "WAVE-STRING-FIXED" in r["retrieve"]["candidates_considered"]):
+        return False, f"pipe problem routing changed: {r['route']} {r['retrieve']}"
+
+    # ---- MECH-DYN-INCLINE-UP (P017). Battery: theta = 30, mu = sqrt(3)/12, v0 = 1.5 m/s,
+    # a = g(sin30 + mu cos30) = 5g/8, t1 = 0.244898 s (tol 0.5%); UGPhysics
+    # ClassicalMechanics-1571 prints 0.245 s.
+    r = run({"v0": 1.5, "theta_deg": 30, "mu": math.sqrt(3) / 12, "g": 9.8}, ["t_stop"])
+    t = (r["final_answer"] or {}).get("t_stop")
+    if card_of(r) != "MECH-DYN-INCLINE-UP" or not near(t, 0.244898, rel=0.005) \
+            or not near(t, 0.245, rel=0.005) or r["verify"]["status"] != "verified":
+        return False, f"battery P017: {r['route']} {r['final_answer']}"
+    # Textbook: OpenStax Vol. 1 section 6.2 has NO printed sliding-UP example. Its Example
+    # 6.14 is the down-slope form a = g(sin13 - 0.20 cos13) = 0.29 m/s^2. Consistency check:
+    # the old card must still print 0.29, and the up-slope magnitude with the same theta,
+    # mu must be that printed form with friction's sign flipped: a_up - 2 mu g cos13 = 0.29.
+    # (MECH-DYN-INCLINE itself is not run at 13 degrees here: its exact-trig solve of
+    # sin(13*pi/180) runs for minutes, a pre-existing issue outside this card.)
+    up = run({"v0": 1.0, "theta_deg": 13, "mu": 0.20, "g": 9.8}, ["a_up"])
+    a_up = (up["final_answer"] or {}).get("a_up")
+    flip = 2 * 0.20 * 9.8 * math.cos(math.radians(13))
+    if card_of(up) != "MECH-DYN-INCLINE-UP" or a_up is None or not near(a_up - flip, 0.29, abs_=0.005) \
+            or up["verify"]["status"] != "verified":
+        return False, f"up-slope vs OpenStax 6.14 with friction flipped: {a_up} - {flip:.4f} != 0.29"
+    # Missing mu: must decline, not drop friction.
+    if run({"v0": 1.5, "theta_deg": 30, "g": 9.8}, ["t_stop"])["route"] != "no_deterministic_path":
+        return False, "incline-up card answered without mu"
+    # Golden-set slide-DOWN problem: still MECH-DYN-INCLINE alone, same numbers.
+    r = run({"theta_deg": 30, "mu": 0.2, "g": 9.8, "d": 4}, ["a", "v"])
+    a_g = 9.8 * (0.5 - 0.2 * math.cos(math.radians(30)))
+    if card_of(r) != "MECH-DYN-INCLINE" or not near(r["final_answer"]["a"], a_g, abs_=1e-9) \
+            or not near(r["final_answer"]["v"], math.sqrt(8 * a_g), abs_=1e-9):
+        return False, f"slide-down problem rerouted: {r['route']} {card_of(r)}"
+
+    # ---- WAVE-ECHO-BEAT (P022). Battery: fork 440 Hz carried AWAY from a wall at 1.2 m/s,
+    # sound 330 m/s: f_wall = 438.41, f_echo = 436.81, beat = 3.18841 Hz (tol 1%).
+    r = run({"f_source": 440.0, "v_sound": 330.0, "v_away_wall": 1.2}, ["f_beat"])
+    a = r["final_answer"] or {}
+    if card_of(r) != "WAVE-ECHO-BEAT" or not near(a.get("f_beat"), 3.18841, rel=0.01) \
+            or not near(a.get("f_wall"), 438.41, abs_=0.005) \
+            or not near(a.get("f_echo"), 436.81, abs_=0.005) or r["verify"]["status"] != "verified":
+        return False, f"battery P022: {r['route']} {a}"
+    # Textbook, each Doppler step: OpenStax Vol. 1 Example 17.8, f_s = 150 Hz, source at
+    # 35.0 m/s, sound 340 m/s -> approaching 167 Hz, receding 136 Hz (the wall is the
+    # stationary observer of step 1).
+    for u, want in [(-35.0, 167.0), (35.0, 136.0)]:
+        r = run({"f_source": 150.0, "v_sound": 340.0, "v_away_wall": u}, ["f_wall"])
+        if card_of(r) != "WAVE-ECHO-BEAT" or not near((r["final_answer"] or {}).get("f_wall"), want, abs_=0.5):
+            return False, f"echo card step 1 vs OpenStax 17.8 (u={u}): {r['final_answer']}"
+    # Beat step: OpenStax Example 17.7 prints f_beat = |512 - 256| = 256 Hz. Constructed
+    # case: receding at c/3 halves the echo, (c - u)/(c + u) = 1/2, so 512 Hz -> 256 Hz.
+    r = run({"f_source": 512.0, "v_sound": 340.0, "v_away_wall": 340.0 / 3}, ["f_beat"])
+    a = r["final_answer"] or {}
+    if not near(a.get("f_echo"), 256.0, abs_=1e-6) or not near(a.get("f_beat"), 256.0, abs_=1e-6) \
+            or r["verify"]["status"] != "verified":
+        return False, f"echo card beat step vs OpenStax 17.7: {a}"
+    # Missing the speed of sound, or the walking speed: must decline.
+    for kn in ({"f_source": 440.0, "v_away_wall": 1.2}, {"f_source": 440.0, "v_sound": 330.0}):
+        if run(kn, ["f_beat"])["route"] != "no_deterministic_path":
+            return False, f"echo card answered with {sorted(kn)} only"
+    # Plain one-step Doppler (asks f_observed): still WAVE-DOPPLER alone, 17.8's 167 Hz.
+    r = run({"f_source": 150.0, "v_sound": 340.0, "v_observer": 0.0, "v_source": 35.0},
+            ["f_observed"])
+    if card_of(r) != "WAVE-DOPPLER" or "WAVE-ECHO-BEAT" in r["retrieve"]["candidates_considered"] \
+            or not near(r["final_answer"]["f_observed"], 167.0, abs_=0.5):
+        return False, f"one-step Doppler rerouted: {r['route']} {r['retrieve']}"
+
+    return True, ("WAVE-STRING-FIXED matches OpenStax 16.7 + battery P018; MECH-DYN-INCLINE-UP "
+                  "matches battery P017/UGPhysics 0.245 s and OpenStax 6.14 with friction "
+                  "flipped; WAVE-ECHO-BEAT matches battery P022 and OpenStax 17.8/17.7; "
+                  "missing inputs decline; nearest cards route as before")
+
+
+def dev_split_cards():
+    """Cards built from the DEV-split gap analysis (eval/dev_gap_analysis.md). Each one is
+    checked against the dataset answer of the DEV problem it was built for (hand-made parse,
+    cited by id; the problem text is never stored here) AND against an independent hand
+    computation, verified, declining when an input is missing, and leaving the nearest
+    existing card's problem routed exactly as before."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    mu0 = CONSTANTS["mu_0"]
+    new_ids = {"WAVE-STRING-TENSION", "WAVE-TUBE-ENERGY", "SHM-Q-ENERGY-DECAY",
+               "EM-TLINE-LOSSLESS", "EM-IND-SOLENOID"}
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, 1e-9, label)
+
+    tension = {"L_string": 1.0, "f": 50.0, "mu_linear": 0.015, "g": 9.8}
+    tube = {"I_wave": 9.0e-3, "v_wave": 300.0, "f": 300.0, "d_tube": 0.14}
+    problems = [
+        # ---- WAVE-STRING-TENSION. Dataset answers, 2% (they print 2-3 figures).
+        # DEV ClassicalMechanics-1684 / -2223 / -2255: tuning-fork string to a pulley, n = 2,
+        # 1, 3 loops -> hanging mass 3.8, 15.3, 1.7 kg.
+        solved("WAVE-STRING-TENSION", {**tension, "n_harmonic": 2}, ["m_hang"], {"m_hang": 3.8},
+               2e-2, "DEV CM-1684"),
+        solved("WAVE-STRING-TENSION", {**tension, "n_harmonic": 1}, ["m_hang"], {"m_hang": 15.3},
+               2e-2, "DEV CM-2223"),
+        solved("WAVE-STRING-TENSION", {**tension, "n_harmonic": 3}, ["m_hang"], {"m_hang": 1.7},
+               2e-2, "DEV CM-2255"),
+        # DEV ClassicalMechanics-1670: violin string, resonances 880 and 1320 Hz are harmonics
+        # 2 and 3 (the parse must infer n) -> tension 50.3 N. No g given: partial closure.
+        solved("WAVE-STRING-TENSION", {"L_string": 0.316, "n_harmonic": 2, "f": 880.0,
+                                       "mu_linear": 0.65e-3}, ["T_string"], {"T_string": 50.3},
+               2e-2, "DEV CM-1670"),
+        # Hand-computed (T = mu (2 L f / n)^2, v = sqrt(T/mu)): L = 0.65 m, n = 1, 110 Hz,
+        # mu = 5.0 g/m -> v = 143 m/s, T = 102.245 N, hanging mass 102.245/9.8 = 10.4332 kg.
+        solved("WAVE-STRING-TENSION", {"L_string": 0.65, "n_harmonic": 1, "f": 110.0,
+                                       "mu_linear": 5.0e-3, "g": 9.8},
+               ["T_string", "m_hang"], {"T_string": 102.245, "m_hang": 10.433163},
+               1e-6, "hand string"),
+        declines({"L_string": 1.0, "n_harmonic": 2, "f": 50.0}, ["T_string"], "tension without mu"),
+        declines({"L_string": 1.0, "n_harmonic": 2, "f": 50.0, "mu_linear": 0.015}, ["m_hang"],
+                 "hanging mass without g"),
+        # ---- WAVE-TUBE-ENERGY. DEV CM-1624: average and maximum energy density 3.0e-5 and
+        # 6.0e-5 J/m^3; DEV CM-1608: energy in one wavelength 4.62e-7 J.
+        solved("WAVE-TUBE-ENERGY", tube, ["u_avg", "u_max"], {"u_avg": 3.0e-5, "u_max": 6.0e-5},
+               2e-2, "DEV CM-1624"),
+        solved("WAVE-TUBE-ENERGY", tube, ["E_lambda"], {"E_lambda": 4.62e-7}, 2e-2, "DEV CM-1608"),
+        # Hand-computed (u = I/v, u_max = 2u, E = u x pi d^2/4 x v/f): I = 1.0e-2 W/m^2,
+        # v = 340 m/s, 680 Hz, d = 0.10 m -> 2.941176e-5, 5.882353e-5 J/m^3, 1.154997e-7 J.
+        solved("WAVE-TUBE-ENERGY", {"I_wave": 1.0e-2, "v_wave": 340.0, "f": 680.0, "d_tube": 0.10},
+               ["u_avg", "u_max", "E_lambda"],
+               {"u_avg": 2.941176e-5, "u_max": 5.882353e-5, "E_lambda": 1.154997e-7},
+               1e-6, "hand tube"),
+        declines({"v_wave": 300.0, "f": 300.0, "d_tube": 0.14}, ["u_avg"], "energy density without I"),
+        declines({"I_wave": 9.0e-3, "v_wave": 300.0, "f": 300.0}, ["E_lambda"],
+                 "energy per wavelength without the tube diameter"),
+        # ---- SHM-Q-ENERGY-DECAY. DEV CM-1650 (256 Hz) and CM-2213 (512 Hz): energy halves
+        # in 1 s -> Q = 2.32e3 and 4.64e3.
+        solved("SHM-Q-ENERGY-DECAY", {"f": 256.0, "t_decay": 1.0, "energy_fraction": 0.5},
+               ["Q_factor"], {"Q_factor": 2.32e3}, 2e-2, "DEV CM-1650"),
+        solved("SHM-Q-ENERGY-DECAY", {"f": 512.0, "t_decay": 1.0, "energy_fraction": 0.5},
+               ["Q_factor"], {"Q_factor": 4.64e3}, 2e-2, "DEV CM-2213"),
+        # Hand-computed (E = E0 exp(-2 pi f t / Q)): 440 Hz, energy halves in 2 s ->
+        # Q = 2 pi 440 x 2 / ln 2 = 7976.954.
+        solved("SHM-Q-ENERGY-DECAY", {"f": 440.0, "t_decay": 2.0, "energy_fraction": 0.5},
+               ["Q_factor"], {"Q_factor": 7976.954}, 1e-6, "hand Q"),
+        declines({"f": 256.0, "t_decay": 1.0}, ["Q_factor"], "Q without the energy fraction"),
+        declines({"t_decay": 1.0, "energy_fraction": 0.5}, ["Q_factor"], "Q without f"),
+        # ---- EM-TLINE-LOSSLESS. DEV CE-109: Z0 = 100 ohm, v = 2.5e8 m/s -> 40 pF/m and
+        # 4e-7 H/m (no pulse given: partial closure). DEV CE-165: 15 V for 1e-8 s -> 2.25e-8 J.
+        solved("EM-TLINE-LOSSLESS", {"Z0": 100.0, "v_wave": 2.5e8}, ["C_per_m", "L_per_m"],
+               {"C_per_m": 40e-12, "L_per_m": 4e-7}, 2e-2, "DEV CE-109"),
+        solved("EM-TLINE-LOSSLESS", {"Z0": 100.0, "v_wave": 2.5e8, "V_pulse": 15.0, "t_pulse": 1e-8},
+               ["E_pulse"], {"E_pulse": 2.25e-8}, 2e-2, "DEV CE-165"),
+        # Hand-computed (C' = 1/(Z0 v), L' = Z0/v, E = V^2 t / Z0): 50 ohm line at 2.0e8 m/s
+        # -> 1.0e-10 F/m, 2.5e-7 H/m; a 10 V, 1 us pulse carries 2.0e-6 J.
+        solved("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0, "t_pulse": 1e-6},
+               ["C_per_m", "L_per_m", "E_pulse"],
+               {"C_per_m": 1.0e-10, "L_per_m": 2.5e-7, "E_pulse": 2.0e-6}, 1e-9, "hand line"),
+        declines({"Z0": 100.0}, ["C_per_m"], "C per metre without the wave speed"),
+        declines({"Z0": 100.0, "v_wave": 2.5e8, "V_pulse": 15.0}, ["E_pulse"],
+                 "pulse energy without its duration"),
+        # ---- EM-IND-SOLENOID. DEV CE-101: 1000 turns, 2 m long, radius 0.1 m -> 1.97e-2 H.
+        solved("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 1000, "l_coil": 2.0, "r_coil": 0.1},
+               ["L_self"], {"L_self": 1.97e-2}, 2e-2, "DEV CE-101"),
+        # Hand-computed (L = mu0 N^2 pi r^2 / l, mu0 = 4 pi e-7): 200 turns, 10 cm long,
+        # 2 cm radius -> 6.316547e-4 H (CODATA mu0 differs from 4 pi e-7 by ~1e-10).
+        solved("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 200, "l_coil": 0.10, "r_coil": 0.02},
+               ["L_self"], {"L_self": 6.316547e-4}, 1e-6, "hand solenoid"),
+        declines({"mu_0": mu0, "N_turns": 1000, "l_coil": 2.0}, ["L_self"], "inductance without radius"),
+        # ---- No stealing: the nearest existing cards' problems route exactly as before and
+        # never even retrieve a new card.
+        unchanged("WAVE-STRING-FIXED", {"L_string": 2.00, "n_harmonic": 1, "f": 14.29,
+                                        "mu_linear": 0.015}, ["v", "lambda_"],
+                  {"v": 57.16, "lambda_": 4.0}, "string speed problem"),
+        unchanged("MECH-DYN-ATWOOD", {"m1": 4, "m2": 6, "g": 9.8}, ["a", "T"],
+                  {"a": 1.96, "T": 47.04}, "Atwood tension"),
+        unchanged("WAVE-BASIC-RELATION", {"f": 200.0, "lambda_": 1.0}, ["v"], {"v": 200.0},
+                  "v = f lambda"),
+        unchanged("SHM-CRITICAL-DAMPING", {"m": 2.0, "k": 50.0}, ["c_damp"], {"c_damp": 20.0},
+                  "critical damping"),
+        unchanged("EM-CIRC-OHM-DC", {"V": 9.0, "I": 3.0e-3}, ["R_dc"], {"R_dc": 3000.0}, "DC Ohm"),
+        unchanged("EM-CIRC-RC-CHARGE-1TAU", {"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"],
+                  {"tau": 0.2}, "RC charging"),
+        unchanged("EM-IND-FARADAY", {"r": 0.1, "dBdt": 0.5}, ["A", "EMF"],
+                  {"EMF": 0.5 * 3.141592653589793 * 0.01}, "Faraday loop"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    # An energy "fraction" above 1 (energy growing) gives a negative Q: flagged, not verified.
+    r = solve_physics_problem("ci", "", {"f": 256.0, "t_decay": 1.0, "energy_fraction": 2.0},
+                              ["Q_factor"])
+    if r["verify"] is None or r["verify"]["status"] == "verified":
+        return False, f"negative Q was not flagged: {r['final_answer']}"
+    return True, ("5 DEV cards match DEV CM-1670/1684/2223/2255/1624/1608/1650/2213 and "
+                  "CE-101/109/165 plus hand-computed values; missing inputs decline; "
+                  "string-speed, Atwood, v=f*lambda, damping, Ohm, RC, Faraday route as before")
+
+
+def dev_split_cards_2():
+    """Second pass of DEV-split cards (eval/dev_gap_analysis.md), same rules as
+    dev_split_cards(): each card matches the dataset answer of its DEV problem (hand-made
+    parse, cited by id; no problem text stored here) AND an independent hand computation
+    with other numbers, is verified, declines when an input is missing, flags inputs outside
+    its physics, and leaves the nearest existing cards' problems (the first pass's DEV cards
+    and the Doppler / pipe / echo cards included) routed exactly as before."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    mu0, eps0 = CONSTANTS["mu_0"], CONSTANTS["epsilon_0"]
+    new_ids = {"WAVE-PIPE-OPEN-LENGTH", "WAVE-PIPE-CLOSED-LENGTH", "WAVE-DOPPLER-PASSBY",
+               "WAVE-DOPPLER-SOURCE-SPEED", "WAVE-POINT-SOURCE-DISTANCE", "MECH-STOPPING-FORCE",
+               "EM-IND-TOROID-GAP", "EM-CAP-ISOLATED-GAP-WORK", "EM-ELEC-SHELL-PRESSURE"}
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def flagged(card_id, knowns, unknowns, label):
+        # Answered by the card, but NOT verified: the inputs are outside its physics.
+        r = run(knowns, unknowns)
+        if r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"] is None or r["verify"]["status"] == "verified":
+            return f"{label}: not flagged: {r['final_answer']}"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label, rel=1e-9):
+        r = run(knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, rel, label)
+
+    problems = [
+        # ---- WAVE-PIPE-OPEN-LENGTH. DEV ClassicalMechanics-1657: fundamental 300 Hz, sound
+        # 330 m/s -> 0.55 m. Hand (L = n v / 2f): 340 m/s, n = 2 at 170 Hz -> 2.0 m.
+        solved("WAVE-PIPE-OPEN-LENGTH", {"v_sound": 330.0, "f": 300.0, "n_harmonic": 1},
+               ["L_pipe_open"], {"L_pipe_open": 0.55}, 2e-2, "DEV CM-1657"),
+        solved("WAVE-PIPE-OPEN-LENGTH", {"v_sound": 340.0, "f": 170.0, "n_harmonic": 2},
+               ["L_pipe_open"], {"L_pipe_open": 2.0}, 1e-12, "hand open pipe"),
+        declines({"v_sound": 330.0, "n_harmonic": 1}, ["L_pipe_open"], "open pipe length without f"),
+        # The existing pipe cards' speed name `v` does not reach the length card.
+        declines({"v": 330.0, "f": 300.0, "n_harmonic": 1}, ["L_pipe_open"],
+                 "open pipe length given `v`, not v_sound"),
+        # ---- WAVE-PIPE-CLOSED-LENGTH. Informational DEV CM-1545 (parse-chained: the open
+        # pipe's second overtone is 3 x 300 = 900 Hz, the closed pipe's second overtone is
+        # n = 5) -> 0.458 m. Hand (L = n v / 4f): 340 m/s, n = 3 at 255 Hz -> 1.0 m.
+        solved("WAVE-PIPE-CLOSED-LENGTH", {"v_sound": 330.0, "f": 900.0, "n_harmonic": 5},
+               ["L_pipe_closed"], {"L_pipe_closed": 0.458}, 2e-2, "DEV CM-1545 (chained)"),
+        solved("WAVE-PIPE-CLOSED-LENGTH", {"v_sound": 340.0, "f": 255.0, "n_harmonic": 3},
+               ["L_pipe_closed"], {"L_pipe_closed": 1.0}, 1e-12, "hand closed pipe"),
+        flagged("WAVE-PIPE-CLOSED-LENGTH", {"v_sound": 340.0, "f": 255.0, "n_harmonic": 2},
+                ["L_pipe_closed"], "closed pipe with an even harmonic"),
+        # ---- WAVE-DOPPLER-PASSBY. DEV CM-1572: 250 Hz approaching, 200 Hz receding, sound
+        # 340 m/s -> 37.8 m/s. Hand (u = c (fa - fr)/(fa + fr), f = 2 fa fr/(fa + fr)):
+        # 440 and 360 Hz at 340 m/s -> 34.0 m/s, 396 Hz (396 x 340/306 = 440 checks).
+        solved("WAVE-DOPPLER-PASSBY", {"f_approach": 250.0, "f_recede": 200.0, "v_sound": 340.0},
+               ["v_passby"], {"v_passby": 37.8}, 2e-2, "DEV CM-1572"),
+        solved("WAVE-DOPPLER-PASSBY", {"f_approach": 440.0, "f_recede": 360.0, "v_sound": 340.0},
+               ["v_passby", "f_source"], {"v_passby": 34.0, "f_source": 396.0}, 1e-12,
+               "hand pass-by"),
+        # The emitted frequency needs no speed of sound: partial closure answers it alone.
+        solved("WAVE-DOPPLER-PASSBY", {"f_approach": 440.0, "f_recede": 360.0}, ["f_source"],
+               {"f_source": 396.0}, 1e-12, "pass-by emitted pitch without c"),
+        declines({"f_approach": 250.0, "v_sound": 340.0}, ["v_passby"], "pass-by with one pitch"),
+        flagged("WAVE-DOPPLER-PASSBY", {"f_approach": 200.0, "f_recede": 250.0, "v_sound": 340.0},
+                ["v_passby"], "pass-by pitches swapped"),
+        # ---- WAVE-DOPPLER-SOURCE-SPEED. DEV CM-1990: 500 Hz emitted, 475 Hz heard by a
+        # standing listener, sound 330 m/s -> line-of-sight component 17.4 m/s (receding).
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 475.0,
+                                             "v_sound": 330.0, "v_observer": 0.0},
+               ["v_source_abs"], {"v_source_abs": 17.4}, 2e-2, "DEV CM-1990"),
+        # Hand (v_s = c - f (c + v_o)/f_obs): the same case is -17.368421 m/s signed; 500 Hz
+        # heard as 544 Hz at 340 m/s -> +27.5 m/s; a listener at 10 m/s toward the source
+        # hearing 437.5 Hz from 400 Hz -> +20.0 m/s.
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 475.0,
+                                             "v_sound": 330.0, "v_observer": 0.0},
+               ["v_source"], {"v_source": -17.368421052631579}, 1e-9, "hand receding"),
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 544.0,
+                                             "v_sound": 340.0, "v_observer": 0.0},
+               ["v_source"], {"v_source": 27.5}, 1e-12, "hand approaching"),
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 400.0, "f_observed": 437.5,
+                                             "v_sound": 340.0, "v_observer": 10.0},
+               ["v_source", "v_source_abs"], {"v_source": 20.0, "v_source_abs": 20.0}, 1e-12,
+               "hand moving listener"),
+        declines({"f_source": 500.0, "f_observed": 475.0, "v_sound": 330.0}, ["v_source"],
+                 "source speed without the listener's speed"),
+        flagged("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 200.0,
+                                              "v_sound": 340.0, "v_observer": 0.0},
+                ["v_source"], "source faster than sound"),
+        # ---- WAVE-POINT-SOURCE-DISTANCE. DEV CM-1593: 3.5e4 W, average energy density
+        # 7.8e-15 J/m^3, speed 3.0e8 m/s -> 3.45e4 m. Hand (r = sqrt(P/(4 pi u v))):
+        # P = 400 pi W, u = 1/340 J/m^3, v = 340 m/s -> intensity 1 W/m^2 at exactly 10 m.
+        solved("WAVE-POINT-SOURCE-DISTANCE", {"P_source": 3.5e4, "u_avg": 7.8e-15, "v_wave": 3.0e8},
+               ["r_source"], {"r_source": 3.45e4}, 2e-2, "DEV CM-1593"),
+        solved("WAVE-POINT-SOURCE-DISTANCE", {"P_source": 400 * 3.141592653589793,
+                                              "u_avg": 1 / 340.0, "v_wave": 340.0},
+               ["r_source"], {"r_source": 10.0}, 1e-12, "hand point source"),
+        declines({"P_source": 3.5e4, "u_avg": 7.8e-15}, ["r_source"], "distance without the speed"),
+        # ---- MECH-STOPPING-FORCE. DEV CM-1634: 80 kg drops 1 m and stops in 1 cm -> 7.9e4 N.
+        # Hand (F = m g (1 + h/d)): 60 kg, 2.0 m, 0.5 m -> 60 x 9.8 x 5 = 2940 N.
+        solved("MECH-STOPPING-FORCE", {"m": 80.0, "g": 9.8, "h_fall": 1.0, "d_stop": 0.01},
+               ["F_stop"], {"F_stop": 7.9e4}, 2e-2, "DEV CM-1634"),
+        solved("MECH-STOPPING-FORCE", {"m": 60.0, "g": 9.8, "h_fall": 2.0, "d_stop": 0.5},
+               ["F_stop"], {"F_stop": 2940.0}, 1e-12, "hand stopping force"),
+        declines({"m": 80.0, "g": 9.8, "h_fall": 1.0}, ["F_stop"], "stopping force without distance"),
+        # ---- EM-IND-TOROID-GAP. DEV CE-6: 1200 turns on a ring of mean radius 10 cm, 12 cm^2
+        # section, 1 mm gap, mu_r 700 -> 1.14 H. Hand (L = mu0 N^2 A/(l_iron/mu_r + g), with
+        # mu0 = 4 pi e-7): 1000 turns, A = 2 cm^2, ring circumference 0.2 m, 2 mm gap,
+        # mu_r 1000 -> 0.11434368 H; no gap, air core, 500 turns, 1 cm^2, r = 5 cm ->
+        # mu0 N^2 A/(2 pi r) = 1.0e-4 H. (CODATA mu0 differs from 4 pi e-7 by ~1e-10.)
+        solved("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 1200, "A_core": 12e-4, "r_ring": 0.10,
+                                     "gap_width": 1e-3, "mu_r": 700}, ["L_toroid"],
+               {"L_toroid": 1.14}, 2e-2, "DEV CE-6"),
+        solved("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 1000, "A_core": 2e-4,
+                                     "r_ring": 0.1 / 3.141592653589793, "gap_width": 2e-3,
+                                     "mu_r": 1000}, ["L_toroid"],
+               {"L_toroid": 0.11434368166}, 1e-6, "hand gapped toroid"),
+        solved("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 500, "A_core": 1e-4, "r_ring": 0.05,
+                                     "gap_width": 0.0, "mu_r": 1.0}, ["L_toroid"],
+               {"L_toroid": 1.0e-4}, 1e-6, "hand air toroid"),
+        declines({"mu_0": mu0, "N_turns": 1200, "A_core": 12e-4, "r_ring": 0.10, "gap_width": 1e-3},
+                 ["L_toroid"], "toroid without mu_r"),
+        flagged("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 100, "A_core": 1e-4, "r_ring": 0.01,
+                                      "gap_width": 0.1, "mu_r": 700}, ["L_toroid"],
+                "gap longer than the ring"),
+        # ---- EM-CAP-ISOLATED-GAP-WORK. DEV CE-87: 0.2 m^2 plates, 1 cm gap doubled, charged to
+        # 1000 V, eps0 stated as 8.9e-12 -> 8.9e-5 J; with CODATA eps0 injected instead,
+        # 8.854e-5 J, still within the 2% tolerance. Hand (W = 1/2 C0 V^2 (d_f/d_i - 1)):
+        # eps0 8.85e-12, 0.01 m^2, 1 mm -> 3 mm at 100 V -> 8.85e-7 J; 2 mm -> 1 mm ->
+        # -1.10625e-7 J (the plates' attraction does the work).
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.9e-12, "A_plate": 0.2,
+                                            "d_gap_initial": 0.01, "d_gap_final": 0.02,
+                                            "V_charged": 1000.0}, ["W_gap"], {"W_gap": 8.9e-5},
+               2e-2, "DEV CE-87"),
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": eps0, "A_plate": 0.2,
+                                            "d_gap_initial": 0.01, "d_gap_final": 0.02,
+                                            "V_charged": 1000.0}, ["W_gap"], {"W_gap": 8.9e-5},
+               2e-2, "DEV CE-87 (CODATA eps0)"),
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.85e-12, "A_plate": 0.01,
+                                            "d_gap_initial": 1e-3, "d_gap_final": 3e-3,
+                                            "V_charged": 100.0}, ["W_gap"], {"W_gap": 8.85e-7},
+               1e-9, "hand widen"),
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.85e-12, "A_plate": 0.01,
+                                            "d_gap_initial": 2e-3, "d_gap_final": 1e-3,
+                                            "V_charged": 100.0}, ["W_gap"], {"W_gap": -1.10625e-7},
+               1e-9, "hand narrow"),
+        declines({"epsilon_0": eps0, "A_plate": 0.2, "d_gap_initial": 0.01, "V_charged": 1000.0},
+                 ["W_gap"], "gap work without the final gap"),
+        # ---- EM-ELEC-SHELL-PRESSURE. DEV CE-38: 1 C on a 1 cm shell -> 3.6e16 N/m^2.
+        # Hand (sigma = Q/(4 pi R^2), p = sigma^2/(2 eps0)): 1 uC on R = 0.1 m ->
+        # sigma = 7.957747e-6 C/m^2, p = 3.576033 Pa; -1 uC gives the same outward pressure.
+        solved("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": 1.0, "R_shell": 0.01},
+               ["p_shell"], {"p_shell": 3.6e16}, 2e-2, "DEV CE-38"),
+        solved("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": 1e-6, "R_shell": 0.1},
+               ["sigma_shell", "p_shell"], {"sigma_shell": 7.957747e-6, "p_shell": 3.576033},
+               1e-6, "hand shell"),
+        solved("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": -1e-6, "R_shell": 0.1},
+               ["p_shell"], {"p_shell": 3.576033}, 1e-6, "hand shell, negative charge"),
+        declines({"epsilon_0": eps0, "Q_shell": 1.0}, ["p_shell"], "shell pressure without radius"),
+        # ---- No stealing: the nearest existing cards' problems route exactly as before and
+        # never even retrieve a new card.
+        unchanged("WAVE-DOPPLER", {"f_source": 150.0, "v_sound": 340.0, "v_observer": 0.0,
+                                   "v_source": 35.0}, ["f_observed"],
+                  {"f_observed": 150.0 * 340.0 / 305.0}, "one-step Doppler"),
+        unchanged("WAVE-ECHO-BEAT", {"f_source": 440.0, "v_sound": 330.0, "v_away_wall": 1.2},
+                  ["f_beat"], {"f_beat": 3.18841}, "echo beat", rel=1e-5),
+        unchanged("WAVE-STRING-FIXED", {"L_string": 2.00, "n_harmonic": 1, "f": 14.29},
+                  ["v", "lambda_"], {"v": 57.16, "lambda_": 4.0}, "string speed"),
+        unchanged("WAVE-STRING-TENSION", {"L_string": 1.0, "n_harmonic": 2, "f": 50.0,
+                                          "mu_linear": 0.015, "g": 9.8}, ["T_string"],
+                  {"T_string": 37.5}, "string tension"),
+        unchanged("WAVE-TUBE-ENERGY", {"I_wave": 9.0e-3, "v_wave": 300.0, "f": 300.0, "d_tube": 0.14},
+                  ["u_avg"], {"u_avg": 3.0e-5}, "tube energy density"),
+        unchanged("SHM-Q-ENERGY-DECAY", {"f": 440.0, "t_decay": 2.0, "energy_fraction": 0.5},
+                  ["Q_factor"], {"Q_factor": 7976.954}, "Q factor", rel=1e-6),
+        unchanged("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 200, "l_coil": 0.10, "r_coil": 0.02},
+                  ["L_self"], {"L_self": 6.316547e-4}, "solenoid", rel=1e-6),
+        unchanged("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0, "t_pulse": 1e-6},
+                  ["E_pulse"], {"E_pulse": 2.0e-6}, "line pulse energy"),
+        unchanged("EM-ELEC-SPHERE-POTENTIAL", {"k_e": CONSTANTS["k_e"], "R_sphere": 0.125,
+                                               "V_surface": 100e3}, ["Q_sphere"],
+                  {"Q_sphere": 0.125 * 100e3 / CONSTANTS["k_e"]}, "sphere charge"),
+        unchanged("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 4, "C_each": 1e-6, "V": 200},
+                  ["C_eq", "U_cap"], {"C_eq": 4e-6, "U_cap": 0.08}, "parallel caps"),
+        unchanged("EM-ELEC-IMAGE-PLANE", {"k_e": CONSTANTS["k_e"], "q_abs": 2e-6, "d_plane": 0.10},
+                  ["F"], {"F": CONSTANTS["k_e"] * 4e-12 / 0.04}, "image charge"),
+        unchanged("MECH-ENE-SPRING", {"m": 2.0, "k": 200.0, "x": 0.1}, ["v"], {"v": 1.0},
+                  "spring to KE"),
+        unchanged("MECH-KIN-1D", {"v0": 0.0, "a": 9.8, "t": 2.0}, ["v", "s"],
+                  {"v": 19.6, "s": 19.6}, "free fall kinematics"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    # The pipe problem (v, L, n -> f) is still exactly the open/closed arbitration it was,
+    # and neither length card is even considered.
+    r = run({"v": 343.0, "L": 0.5, "n_harmonic": 1}, ["f"])
+    if (r["route"] != "ambiguous_multiple_deterministic_paths"
+            or r["retrieve"]["multiple_matched"] != ["WAVE-PIPE-OPEN", "WAVE-PIPE-CLOSED"]
+            or set(r["retrieve"]["candidates_considered"]) & new_ids):
+        return False, f"pipe frequency problem routing changed: {r['route']} {r['retrieve']}"
+    return True, ("9 DEV cards (2nd pass) match DEV CM-1657/1572/1990/1593/1634, CE-6/87/38 "
+                  "and CM-1545 (parse-chained) plus hand-computed values; missing inputs "
+                  "decline; even closed-pipe n, swapped or supersonic Doppler and an oversize "
+                  "gap are flagged; Doppler, echo, string, tube, Q, solenoid, line, sphere, "
+                  "caps, image, spring, kinematics and pipe-f problems route as before")
+
+
+def dev_split_cards_3():
+    """Third pass of DEV-split cards (eval/dev_gap_analysis.md "best next card"), same rules
+    as dev_split_cards_2(): the DEV answer (hand-made parse, cited by id; no problem text
+    stored here), hand computations with other numbers, verified, missing inputs decline,
+    inputs outside the physics flagged, and the nearest cards (RC, capacitor, Ohm, line,
+    shell) route exactly as before without retrieving the new card."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    eps0 = CONSTANTS["epsilon_0"]
+    new_ids = {"EM-CAP-LEAKY-MEDIUM"}
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def flagged(card_id, knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"] is None or r["verify"]["status"] == "verified":
+            return f"{label}: not flagged: {r['final_answer']}"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label, rel=1e-9):
+        r = run(knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, rel, label)
+
+    leaky = "EM-CAP-LEAKY-MEDIUM"
+    problems = [
+        # ---- EM-CAP-LEAKY-MEDIUM. DEV ClassicalElectromagnetism-58: conductivity 1e-4 S/m,
+        # dielectric constant 80, 1e5 ohm between the conductors -> 7.08e-11 F (CODATA eps0
+        # gives 7.0834e-11, inside 2%).
+        solved(leaky, {"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": 1e-4, "R_leak": 1e5},
+               ["C_leak"], {"C_leak": 7.08e-11}, 2e-2, "DEV CE-58"),
+        # Hand (C = eps_r eps0/(sigma R), tau = eps_r eps0/sigma), eps0 taken as 8.85e-12:
+        # eps_r 81, sigma 5e-3 S/m, R 200 ohm -> 81 x 8.85e-12 / 1 = 7.1685e-10 F and
+        # 7.1685e-10 / 5e-3 = 1.4337e-7 s; eps_r 2, sigma 1e-6, R 1e6 -> 1.77e-11 F, 1.77e-5 s.
+        solved(leaky, {"epsilon_0": 8.85e-12, "epsilon_r": 81, "sigma_cond": 5e-3,
+                       "R_leak": 200.0}, ["C_leak", "tau_relax"],
+               {"C_leak": 7.1685e-10, "tau_relax": 1.4337e-7}, 1e-9, "hand water-like"),
+        solved(leaky, {"epsilon_0": 8.85e-12, "epsilon_r": 2.0, "sigma_cond": 1e-6,
+                       "R_leak": 1e6}, ["C_leak", "tau_relax"],
+               {"C_leak": 1.77e-11, "tau_relax": 1.77e-5}, 1e-9, "hand oil-like"),
+        # The relaxation time needs no resistance: partial closure answers it alone.
+        solved(leaky, {"epsilon_0": 8.85e-12, "epsilon_r": 2.0, "sigma_cond": 1e-6},
+               ["tau_relax"], {"tau_relax": 1.77e-5}, 1e-9, "relaxation time without R"),
+        declines({"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": 1e-4}, ["C_leak"],
+                 "capacitance without the resistance"),
+        declines({"epsilon_0": eps0, "epsilon_r": 80, "R_leak": 1e5}, ["C_leak"],
+                 "capacitance without the conductivity"),
+        declines({"epsilon_0": eps0, "sigma_cond": 1e-4, "R_leak": 1e5}, ["C_leak"],
+                 "capacitance without the dielectric constant"),
+        # The RC card's names (R, C) do not reach the new card.
+        declines({"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": 1e-4, "R": 1e5}, ["C_leak"],
+                 "capacitance given `R`, not R_leak"),
+        flagged(leaky, {"epsilon_0": eps0, "epsilon_r": 0.5, "sigma_cond": 1e-4, "R_leak": 1e5},
+                ["C_leak"], "dielectric constant below 1"),
+        flagged(leaky, {"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": -1e-4, "R_leak": 1e5},
+                ["C_leak"], "negative conductivity"),
+        # ---- No stealing: the nearest cards' problems route exactly as before and never
+        # even retrieve the new card.
+        unchanged("EM-CIRC-RC-CHARGE-1TAU", {"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"],
+                  {"tau": 0.2}, "RC charging"),
+        unchanged("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 4, "C_each": 1e-6, "V": 200},
+                  ["C_eq", "U_cap"], {"C_eq": 4e-6, "U_cap": 0.08}, "parallel caps"),
+        unchanged("EM-CAP-PARALLEL-THREE", {"C1": 1.0e-6, "C2": 5.0e-6, "C3": 8.0e-6, "V": 10.0},
+                  ["C_eq"], {"C_eq": 14.0e-6}, "three parallel caps"),
+        unchanged("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.85e-12, "A_plate": 0.01,
+                                               "d_gap_initial": 1e-3, "d_gap_final": 3e-3,
+                                               "V_charged": 100.0}, ["W_gap"],
+                  {"W_gap": 8.85e-7}, "isolated gap work"),
+        unchanged("EM-CIRC-OHM-DC", {"V": 9.0, "I": 3.0e-3}, ["R_dc"], {"R_dc": 3000.0}, "DC Ohm"),
+        unchanged("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0,
+                                        "t_pulse": 1e-6}, ["C_per_m"], {"C_per_m": 1e-10},
+                  "line capacitance per metre"),
+        unchanged("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": 1e-6, "R_shell": 0.1},
+                  ["sigma_shell"], {"sigma_shell": 7.957747e-6}, "shell charge density",
+                  rel=1e-6),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    return True, ("EM-CAP-LEAKY-MEDIUM matches DEV CE-58 and hand-computed values; tau_relax "
+                  "answered without R; missing inputs decline; eps_r < 1 and negative "
+                  "conductivity flagged; RC, parallel caps, gap work, Ohm, line and shell "
+                  "problems route as before")
+
+
+def odd_angle_rules():
+    """Angles like 13 and 37 degrees solve, fast. Exact sin(37*pi/180) used to stall the
+    solver, so MECH-KIN-PROJ and MECH-DYN-INCLINE returned no answer at those angles."""
+    import math
+    import time
+    from pipeline import solve_physics_problem
+    t0 = time.time()
+    # Projectile at 37 degrees (the 3-4-5 angle): range = v0^2 sin(2 theta) / g.
+    r = solve_physics_problem("ci", "", {"v0": 20.0, "theta_deg": 37, "g": 9.8}, ["range_"])
+    want = 20.0 ** 2 * math.sin(math.radians(74)) / 9.8
+    if r["final_answer"] is None or abs(r["final_answer"]["range_"] - want) > 1e-9 * want:
+        return False, f"projectile at 37 deg: expected {want:.6g} m, got {r['final_answer']}"
+    # OpenStax University Physics Vol. 1, Example 6.14 (snowboarder): 13 degrees, mu_k = 0.20,
+    # printed a = g(sin 13 - 0.20 cos 13) = 0.29 m/s^2.
+    r = solve_physics_problem("ci", "", {"theta_deg": 13, "mu": 0.20, "g": 9.8, "d": 4.0}, ["a"])
+    if r["final_answer"] is None or abs(r["final_answer"]["a"] - 0.29) > 0.005:
+        return False, f"incline at 13 deg (OpenStax 6.14, 0.29 m/s^2): got {r['final_answer']}"
+    if r["verify"]["status"] != "verified":
+        return False, "incline at 13 deg answered but not verified"
+    took = time.time() - t0
+    if took > 5:
+        return False, f"odd angles took {took:.1f} s"
+    return True, f"37 deg projectile and 13 deg incline (OpenStax 6.14) solve in {took:.2f} s"
+
+
+def sign_message_rules():
+    """The Needs review message names a dropped minus sign (battery V004), in solve mode."""
+    import json as _json
+    from physics_mode import PhysicsEngineMode
+    q = ("Two blocks of mass -4 kg and 6 kg hang from a frictionless pulley. "
+         "Find the acceleration and tension.")
+    reply = _json.dumps({"knowns": {"m1": 4, "m2": 6}, "unknowns": ["a", "T"],
+                         "topic_hint": "Mechanics"})
+    r = PhysicsEngineMode(llm=lambda prompt: reply).solve(q, "s1")
+    if r.verification != "needs_review":
+        return False, f"dropped sign not flagged: {r.verification}"
+    if "minus sign before m1" not in (r.explanation or ""):
+        return False, f"message does not name the sign: {r.explanation[-160:]}"
+    return True, "V004 wording: Needs review, message names the minus sign before m1"
+
+
+def ampere_unit_rules():
+    """A current written in amperes has a unit: the capital A is not the article "a"
+    (battery P015 "I=5 A" was badged Needs review for a missing unit)."""
+    from sanity import _has_unit
+    cases = {"I=5 A": True, "a current of 5 A,": True, "5 A": True, "5 amps": True,
+             "10 V": True, "2.5 for 12": False, "5 a": False, "mass 4 and a spring": False}
+    wrong = {p: _has_unit(p) for p, want in cases.items() if _has_unit(p) != want}
+    if wrong:
+        return False, f"unit detection wrong for: {wrong}"
+    return True, "'5 A' counts as a unit; 'for', 'and', lowercase 'a' after a number still don't"
+
+
+def gemini_reply_thought_parts():
+    """Thinking models (Gemma 4, newer Gemini) return their reasoning as parts marked
+    "thought": true before the answer. Reading parts[0] handed that reasoning to the JSON
+    parser, and every parse failed (found running DEV on gemma-4-31b-it, 2026-12-10)."""
+    from parse import _reply_text
+    cases = [
+        ([{"text": "Goal: parse...", "thought": True}, {"text": '{"a": 1}'}], '{"a": 1}'),
+        ([{"text": '{"a": 1}'}], '{"a": 1}'),
+        ([{"text": '{"a": '}, {"text": '1}'}], '{"a": 1}'),
+        ([{"text": "only thinking", "thought": True}], "only thinking"),
+    ]
+    for parts, want in cases:
+        got = _reply_text({"candidates": [{"content": {"parts": parts}}]})
+        if got != want:
+            return False, f"reply text from {parts!r} was {got!r}, expected {want!r}"
+    return True, "thought parts skipped; plain and split replies read whole"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -1400,6 +2217,117 @@ def review_badge_rules():
     if extra.verification != "needs_review" or extra.answer is None:
         return False, f"unplaced quantity still shown as {extra.verification}"
     return True, "clean parse -> Verified; unplaced quantity -> Needs review with the answer shown"
+
+
+def unused_quantity_rules():
+    """The reverse of grounding: a quantity the problem gives with a unit that the parse
+    left out entirely means Needs review, naming the value (UGPhysics DEV 1565: a second
+    ball's speed and angle were dropped, and one ball's range was badged Verified). Our
+    own wording and numbers here, never the benchmark's text."""
+    import json as _json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+    from event_log import EventLog
+    from grounding import unused_quantities, unused_reason
+    from parse import StubLLM, parse_problem
+    from physics_mode import PhysicsEngineMode
+
+    def run(text, knowns, unknowns, log=None):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply, event_log=log).solve(text, "s1")
+
+    cases = {}
+    two = ("Two stones are thrown at the same moment from two different spots on level "
+           "ground. Stone P leaves at 12 m/s, 35° above the horizontal; stone Q leaves at "
+           "7.5 m/s, 50° above the horizontal. They meet in mid-air. How far apart were "
+           "the two spots?")
+    one_ball = {"v0": 12, "theta_deg": 35}
+    log = EventLog()
+    r = run(two, one_ball, ["range_"], log=log)
+    cases["second stone dropped -> needs review, answer shown, values named"] = (
+        (r.verification, r.answer is not None, r.card_id,
+         "the problem gives 7.5 m/s and 50°, but the parse did not use them"
+         in (r.explanation or "")),
+        ("needs_review", True, "MECH-KIN-PROJ", True))
+    cases["the named values stay out of the event log"] = (
+        "7.5 m/s" in _json.dumps(log.events, default=str), False)
+
+    # Every value placed: this rule is quiet (rule 2, unplaced names, still applies).
+    four = dict(one_ball, v0_2=7.5, theta_deg_2=50)
+    cases["all four values in the parse -> nothing unused"] = (
+        parse_problem(two, lambda prompt: _json.dumps({"knowns": four,
+                                                        "unknowns": ["range_"]}))
+        ["unused_given"], [])
+    single = ("A stone is thrown from level ground at 12 m/s, 35° above the horizontal. "
+              "How far away does it land?")
+    r = run(single, one_ball, ["range_"])
+    cases["one stone, fully used -> verified"] = (r.verification, "verified")
+
+    # Things that are not a given quantity, or that the parse did use.
+    quiet = [
+        ("unitless numbers", "Two balls and 3 springs sit at point A; ball 1 moves at 4 m/s.",
+         {"v0": 4}),
+        ("years", "In 1998, and again in the 1990s, a cart moved at 4 m/s.", {"v0": 4}),
+        ("example label", "Example 6.14 A 2 kg block slides at 4 m/s.", {"m": 2, "v0": 4}),
+        ("list numbering", "1. A 2 kg block.\n2. It slides at 4 m/s.", {"m": 2, "v0": 4}),
+        ("percentage", "A 2 kg block loses 20% of its 4 m/s speed.", {"m": 2, "v0": 4}),
+        ("cm parsed in m", "A wheel of radius 5 cm turns once.", {"r": 0.05}),
+        ("diameter given, radius used", "A disk 30 cm across spins.", {"R": 0.15}),
+        ("g written, engine constant", "A 3 kg ball falls (g = 9.8 m/s²) 2 m.", {"m": 3, "h": 2}),
+        ("same value twice", "A 2 kg cart at 4 m/s hits a 2 kg cart.", {"m1": 2, "m2": 2, "v0": 4}),
+        ("Celsius change", "Water warms from 20 °C to 80 °C.", {"delta_T": 60}),
+        ("degrees used as radians", "A ramp at 30° is 2 m long.", {"theta": 0.5236, "L": 2}),
+    ]
+    for what, text, knowns in quiet:
+        cases[f"quiet: {what}"] = (unused_quantities(text, knowns), [])
+    cases["a value written twice is named once"] = (
+        unused_quantities("It moves at 5.4 m/s; later, again 5.4 m/s, and it has 2 kg.",
+                          {"m": 2}), ["5.4 m/s"])
+    cases["message names the value with its unit"] = (
+        unused_reason(["5.4 m/s"]), "the problem gives 5.4 m/s, but the parse did not use it")
+
+    # Grade mode refuses the same parse, on both paths. A browser's `parsed` carries the
+    # injected g, as /parse returns it.
+    real_llm = server._llm
+    try:
+        stub = StubLLM({"stones": {"knowns": one_ball, "unknowns": ["range_"],
+                                   "topic_hint": "Mechanics"}})
+        server._llm = lambda: stub
+        setup = server.api_parse({"query": two})
+        cases["/parse: not gradable, value named"] = (
+            (setup["gradable"], "7.5 m/s" in (setup["reason"] or "")), (False, True))
+        g = server.api_grade({"query": two, "student_answer": {"range_": 2.0},
+                              "parsed": {"knowns": dict(one_ball, g=9.8), "unknowns": ["range_"],
+                                         "topic_hint": "Mechanics"}})
+        cases["/grade with parsed: not assessable, value named"] = (
+            (g["assessment"], "7.5 m/s" in g["feedback"]), ("not_assessable", True))
+        g = server.api_grade({"query": single, "student_answer": {"range_": 1.0},
+                              "parsed": {"knowns": dict(one_ball, g=9.8), "unknowns": ["range_"],
+                                         "topic_hint": "Mechanics"}})
+        cases["/grade, one stone: graded"] = (g["assessment"] != "not_assessable", True)
+    finally:
+        server._llm = real_llm
+
+    # The 23 hand-written correct battery parses (and their alternatives) use every
+    # quantity their question gives: the rule must not fire on any of them.
+    sys.path.insert(0, HERE)
+    import battery_offline
+    battery, parses = battery_offline.load()
+    fired = []
+    for case in battery:
+        fixture = parses[case["id"]]
+        for p in [fixture["parse"]] + [a["parse"] for a in fixture.get("alternatives", [])]:
+            got = parse_problem(case["question"], lambda prompt: _json.dumps(p))["unused_given"]
+            if got:
+                fired.append((case["id"], got))
+    cases["battery correct parses: none flagged"] = ((len(battery), fired), (23, []))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("dropped second stone -> Needs review naming 7.5 m/s and 50°, answer shown; "
+                  "/parse and /grade refuse it; units, labels, years, %, cm->m, g, repeats "
+                  "quiet; 0/23 battery parses flagged")
 
 def physical_sense_rules():
     """Negative inputs, missing units and faster-than-light answers are never Verified,
@@ -1585,6 +2513,261 @@ def grounding_rules():
         return False, f"wrong for: {wrong}"
     return True, (f"{len(cases)} cases: units, number formats, source-first, powers of ten, "
                   "exemptions, odd input")
+
+
+def grounding_words_rules():
+    """Numbers a problem writes in words or as a small expression: "fundamental" -> 1 for
+    the harmonic number only, "third harmonic" -> 3, sqrt(3)/12 -> 0.1443, 1/8 -> 0.125.
+    Battery P017 and P018 end to end with a stubbed parse: Verified when the parse is
+    right, Needs review when it is not."""
+    import json as _json
+    from grounding import check_grounding
+    from physics_mode import PhysicsEngineMode
+
+    def status(text, name, value, source=""):
+        return check_grounding(text, {name: value}, {name: source}, {})[name]["status"]
+
+    cases = {}
+    violin = ("A violin string that has a length of 0.5 m has a fundamental frequency of "
+              "200 Hz. What is the speed of transverse pulses on this string?")
+    cases["fundamental -> n_harmonic 1"] = (
+        (status(violin, "n_harmonic", 1), status(violin, "n_harmonic", 1, "fundamental"),
+         status(violin, "n_harmonic", 1, "fundamental frequency of 200 Hz")),
+        ("grounded",) * 3)
+    cases["fundamental is not n_harmonic 3"] = (
+        (status(violin, "n_harmonic", 3), status(violin, "n_harmonic", 3, "fundamental")),
+        ("not_grounded",) * 2)
+    cases["fundamental grounds 1 for no other name"] = (
+        (status(violin, "mu", 1), status(violin, "m", 1, "fundamental")),
+        ("not_grounded",) * 2)
+    cases["third harmonic -> 3, not 1"] = (
+        (status("a pipe sounding its third harmonic", "n_harmonic", 3),
+         status("a pipe sounding its third harmonic", "n_harmonic", 1)),
+        ("grounded", "not_grounded"))
+    cases["second-harmonic, first harmonic"] = (
+        (status("in its second-harmonic mode", "n_harmonic", 2),
+         status("the first harmonic is 110 Hz", "n_harmonic", 1)),
+        ("grounded", "grounded"))
+    # The first overtone is n = 2 on a string or open pipe but n = 3 on a closed pipe.
+    cases["overtone words are not read"] = (
+        (status("its first overtone", "n_harmonic", 2),
+         status("its first overtone", "n_harmonic", 3)),
+        ("not_grounded",) * 2)
+    cases["fundamental charge is not a harmonic"] = (
+        status("a fundamental charge e", "n_harmonic", 1), "not_grounded")
+
+    for label, text in (("sqrt()", "mu = sqrt(3)/12"), ("\\sqrt{}", "mu = \\sqrt{3}/12"),
+                        ("root sign", "mu = √3/12"),
+                        ("\\frac", "$\\mu = \\frac{\\sqrt{3}}{12}$")):
+        cases[f"{label}: 0.14434 grounded, 0.2 not"] = (
+            (status(text, "mu", 0.14434), status(text, "mu", 0.2)),
+            ("grounded", "not_grounded"))
+    for label, text, value in (("1/8", "a 1/8 share", 0.125),
+                               ("\\frac{1}{8}", "$\\frac{1}{8}$", 0.125),
+                               ("2\\sqrt{2}", "$2\\sqrt{2}$ m", 2.8284),
+                               ("2π", "at 2π rad/s", 6.2832),
+                               ("1/2 km", "1/2 km away", 500.0)):
+        cases[f"expression {label}"] = (status(text, "x", value), "grounded")
+    cases["1/8 still grounds 1 and 8"] = (
+        (status("a 1/8 share", "x", 1), status("a 1/8 share", "x", 8)), ("grounded",) * 2)
+    cases["expression carrying on is not read"] = (
+        (status("1/2 × 10^3 m", "x", 0.5), status("sqrt(2)^3", "x", 1.4142)),
+        ("not_grounded",) * 2)
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    def violin_parse(n):
+        return {"L_string": {"value": 0.5, "source": "a length of 0.5 m"},
+                "n_harmonic": {"value": n, "source": "fundamental frequency"},
+                "f": {"value": 200, "source": "fundamental frequency of 200 Hz"}}
+
+    r = run(violin, violin_parse(1), ["v"])
+    cases["P018 n_harmonic 1 -> verified, v = 200"] = (
+        (r.verification, round((r.answer or {}).get("v", 0), 6)), ("verified", 200.0))
+    r = run(violin, violin_parse(3), ["v"])
+    cases["P018 n_harmonic 3 -> needs review naming it"] = (
+        (r.verification, "n_harmonic" in r.explanation), ("needs_review", True))
+
+    brick = ("A brick is moving upwards on an inclined plane with an angle of 30 degrees to "
+             "the horizontal at an initial velocity of 1.5 m/s, and the coefficient of "
+             "friction is mu = sqrt(3)/12. Determine the time t1 at which the brick reaches "
+             "its highest point.")
+
+    def brick_parse(mu):
+        return {"v0": {"value": 1.5, "source": "initial velocity of 1.5 m/s"},
+                "theta_deg": {"value": 30, "source": "30 degrees"},
+                "mu": {"value": mu, "source": "mu = sqrt(3)/12"}}
+
+    r = run(brick, brick_parse(0.14434), ["t_stop"])
+    cases["P017 mu = sqrt(3)/12 -> verified, t = 0.2449"] = (
+        (r.verification, round((r.answer or {}).get("t_stop", 0), 4)), ("verified", 0.2449))
+    r = run(brick, brick_parse(0.2), ["t_stop"])
+    cases["P017 mu = 0.2 -> needs review naming it"] = (
+        (r.verification, "mu" in r.explanation), ("needs_review", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: harmonic words for n_harmonic only, sqrt/frac/pi "
+                  "expressions, battery P017 + P018 Verified when right, Needs review when not")
+
+
+def parser_expression_rules():
+    """A known the model writes as a small expression string ("sqrt(3)/12", "√3/12",
+    "1/8", "2*pi") is read as its number, not made a symbol (which left battery P017 as a
+    formula in mu, badged Needs review). Only numbers, sqrt, pi and one fraction are read;
+    anything with a name stays symbolic, so symbolic input mode is untouched."""
+    import json as _json
+    import math
+    import sympy as sp
+    from parse import parse_problem
+    from physics_mode import PhysicsEngineMode
+
+    def parsed(value, name="x"):
+        reply = _json.dumps({"knowns": {name: {"value": value, "source": ""}},
+                             "unknowns": ["a"], "topic_hint": "Mechanics"})
+        return parse_problem("ci", lambda prompt: reply)
+
+    cases = {}
+    for text, want in (("sqrt(3)/12", math.sqrt(3) / 12), ("√3/12", math.sqrt(3) / 12),
+                       ("1/8", 0.125), ("2*pi", 2 * math.pi), ("-1/8", -0.125),
+                       ("\\frac{\\sqrt{3}}{12}", math.sqrt(3) / 12)):
+        p = parsed(text)
+        got = p["knowns"]["x"]
+        cases[f"{text} read as a number"] = (
+            (isinstance(got, float) and abs(got - want) < 1e-12, "x" in p["symbolic_knowns"],
+             "x" in p["formula_given_as_value"]), (True, False, False))
+    # Names, other functions, powers and code stay symbols under their own name.
+    for text in ("m1", "g*h", "sqrt(m)", "pi*r", "exp(1)", "2**10", "1/0",
+                 "__import__('os').getcwd()"):
+        p = parsed(text)
+        cases[f"{text} stays symbolic"] = (p["knowns"]["x"] == sp.Symbol("x"), True)
+    p = parsed("m1", name="m1")
+    cases["m1 -> Symbol('m1')"] = ((p["knowns"]["m1"] == sp.Symbol("m1"),
+                                    p["symbolic_knowns"] == ["m1"]), (True, True))
+
+    brick = ("A brick is moving upwards on an inclined plane with an angle of 30 degrees to "
+             "the horizontal at an initial velocity of 1.5 m/s, and the coefficient of "
+             "friction is mu = sqrt(3)/12. Determine the time t1 at which the brick reaches "
+             "its highest point.")
+
+    def run(mu):
+        reply = _json.dumps({"knowns": {
+            "v0": {"value": 1.5, "source": "initial velocity of 1.5 m/s"},
+            "theta_deg": {"value": 30, "source": "30 degrees"},
+            "mu": {"value": mu, "source": "mu = sqrt(3)/12"}},
+            "unknowns": ["t_stop"], "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(brick, "s1")
+
+    for mu in ("sqrt(3)/12", "√3/12"):
+        r = run(mu)
+        t = (r.answer or {}).get("t_stop")
+        cases[f"P017 mu = {mu!r} -> verified, t = 0.2449"] = (
+            (r.verification, round(t, 4) if isinstance(t, float) else t), ("verified", 0.2449))
+    # A wrong expression is a number too, and grounding still catches it.
+    r = run("sqrt(3)/10")
+    cases["P017 mu = 'sqrt(3)/10' -> needs review naming mu"] = (
+        (r.verification, "mu" in r.explanation), ("needs_review", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: sqrt/√/frac/pi/fraction strings read as numbers; "
+                  "names, functions, powers and code stay symbolic; P017 'sqrt(3)/12' -> "
+                  "t_stop 0.2449 Verified, a wrong expression -> Needs review")
+
+
+def grounding_sign_rules():
+    """Battery V004/V005: a minus sign written before a quantity that can't be negative
+    ("mass -4 kg", "for -12 s") must not vanish in the parse. Read as 4 / 12, the value is
+    not grounded ("sign_dropped") so the answer is shown under Needs review naming it;
+    read as -4 / -12, the physical-sense rule (sanity.py) still says why. Ranges,
+    subtraction, exponents, unit powers, dates and hyphenated sizes raise nothing."""
+    import json as _json
+    from grounding import check_grounding, reason_text
+    from physics_mode import PhysicsEngineMode
+
+    def code(text, name, value, source=""):
+        e = check_grounding(text, {name: value}, {name: source}, {})[name]
+        return e.get("code") or e["status"]
+
+    cases = {}
+    for label, text, name, value in (
+            ("ASCII minus", "a mass of -4 kg", "m", 4),
+            ("Unicode minus", "a mass of −4 kg", "m", 4),
+            ("minus word", "a mass of minus 4 kg", "m", 4),
+            ("decimal", "for -4.0 s", "t", 4),
+            ("LaTeX", "$m = -4\\,\\mathrm{kg}$", "m", 4),
+            ("no unit, end of value", "with mu = -0.2.", "mu", 0.2),
+            ("expression", "t = -√3/12 s", "t", 0.14434)):
+        cases[f"dropped sign: {label}"] = (code(text, name, value), "sign_dropped")
+    for label, text, name, value in (
+            ("range 4-6 kg", "a 4-6 kg block", "m", 6),
+            ("spaced range", "blocks of 4 - 6 kg", "m", 6),
+            ("subtraction", "x - 4 = 0 after 4 s", "t", 4),
+            ("x-axis", "along the x-axis for 4 s", "t", 4),
+            ("date", "on 2026-12-09 for 9 s", "t", 9),
+            ("1.5-m rope", "a 1.5-m rope", "L", 1.5),
+            ("3-4-5 triangle", "a 3-4-5 triangle", "L", 4),
+            ("exponent", "a 2 × 10^-3 kg bead", "m", 0.002),
+            ("algebra -200x", "F = -200x N/m", "k", 200),
+            ("charge is a magnitude", "a -3 μC charge", "q1_abs", 3e-6),
+            ("signed quantity", "v = -4 m/s", "v", 4),
+            ("Celsius keeps its sign", "at -10 °C", "T_temp", 263.15),
+            ("also written positive", "-4 kg and 4 kg", "m", 4)):
+        cases[f"no sign flag: {label}"] = (code(text, name, value), "grounded")
+    cases["unit power m s^-1 is not minus one"] = (
+        code("at 3 m s^-1 for 1 s", "t", 1), "grounded")
+    cases["reason names the sign"] = (
+        reason_text(["t"], {"t": {"status": "not_grounded", "code": "sign_dropped"}}),
+        "the problem writes a minus sign before t, but it was read as positive")
+    cases["reason without entries unchanged"] = (
+        reason_text(["t"]), "the value used for t doesn't match any number written in the "
+        "problem")
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    v004 = ("Two blocks of mass -4 kg and 6 kg are connected by a string over a frictionless "
+            "pulley (Atwood machine). Find the acceleration and the tension.")
+    v005 = ("A car starts from rest and accelerates uniformly at 2.5 m/s^2 for -12 s. "
+            "Find the final speed.")
+
+    def atwood(m1):
+        return {"m1": {"value": m1, "source": "mass -4 kg"},
+                "m2": {"value": 6, "source": "6 kg"}}
+
+    def car(t):
+        return {"v0": {"value": 0, "source": "starts from rest"},
+                "a": {"value": 2.5, "source": "accelerates uniformly at 2.5 m/s^2"},
+                "t": {"value": t, "source": "for -12 s"}}
+
+    for label, text, parse, unknowns, name in (("V004", v004, atwood(4), ["a", "T"], "m1"),
+                                               ("V005", v005, car(12), ["v"], "t")):
+        r = run(text, parse, unknowns)
+        cases[f"{label} sign dropped -> needs review, answer shown, {name} named"] = (
+            (r.verification, r.answer is not None, r.grounding[name].get("code"),
+             f"minus sign before {name}" in r.explanation),
+            ("needs_review", True, "sign_dropped", True))
+    for label, text, parse, unknowns, name, what in (
+            ("V004", v004, atwood(-4), ["a", "T"], "m1", "mass"),
+            ("V005", v005, car(-12), ["v"], "t", "time")):
+        r = run(text, parse, unknowns)
+        cases[f"{label} sign kept -> negative-input review as before"] = (
+            (r.verification, r.grounding[name]["status"],
+             f"the {what} ({name} = " in r.explanation),
+            ("needs_review", "grounded", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: written minus kept or flagged (V004, V005); ranges, "
+                  "subtraction, exponents, dates, magnitudes raise nothing")
 
 
 def grounding_speed():
@@ -1817,6 +3000,160 @@ def grounded_parse_and_grade():
                   "errors exactly as before")
 
 
+# Physics battery cases that pass offline with correct parses (eval/battery_offline.py).
+# Exact on purpose: a regression OR an improvement fails this check, so the number here,
+# and tests/battery/OFFLINE.md, get updated on purpose.
+BATTERY_OFFLINE_PASS = 23
+
+
+def battery_offline_rules():
+    """The 23 physics battery cases, replayed with hand-written correct parses through the
+    live solve path (grounding, sanity and badges included). Engine side only."""
+    sys.path.insert(0, HERE)
+    import battery_offline
+    rows, _, errors = battery_offline.run()
+    if errors:
+        return False, f"fixture errors: {errors}"
+    passed = [r["id"] for r in rows if r["passed"]]
+    failed = [f"{r['id']} ({r['category']})" for r in rows if not r["passed"]]
+    detail = (f"{len(passed)}/{len(rows)} pass offline; failing: "
+              f"{', '.join(failed) or 'none'}")
+    if len(passed) != BATTERY_OFFLINE_PASS:
+        return False, (f"expected exactly {BATTERY_OFFLINE_PASS} to pass, got {detail}. "
+                       "Update BATTERY_OFFLINE_PASS and tests/battery/OFFLINE.md if this is "
+                       "an improvement")
+    return True, detail
+
+
+# Alternative parses that the context rules in variable_glossary.normalize_parse() and the
+# "fundamental" named object bring to the right card. P017.alt1 (t1) is left out on
+# purpose: see tests/battery/OFFLINE.md.
+ALT_PARSES_FIXED = ["P006.alt1", "P018.alt1", "P018.alt2", "P020.alt1", "P023.alt1"]
+
+
+def alt_parse_naming_rules():
+    """Reasonable alternative parses reach the card (the problem's own letters R, V, Q;
+    an asked R on DC; v_wave on a string; "fundamental" left as a word; v2 = 0 for a
+    stationary cart), and the rules behind them do NOT fire on other topics."""
+    sys.path.insert(0, HERE)
+    import battery_offline
+    from variable_glossary import normalize_parse, inject_named_objects, _found_objects
+    from formula_kb import ALL_CARDS
+
+    _, alt_rows, errors = battery_offline.run(alternatives=True)
+    if errors:
+        return False, f"fixture errors: {errors}"
+    by_id = {r["id"]: r for r in alt_rows}
+    cases = {}
+    for alt in ALT_PARSES_FIXED:
+        r = by_id.get(alt)
+        cases[f"{alt} passes"] = ((r or {}).get("passed"), True)
+        if r and not r["passed"]:
+            cases[f"{alt} passes"] = (f"{r['category']}: {r['reason']}", True)
+
+    def solve(question, knowns, unknowns, topic):
+        parse = {"topic_hint": topic, "unknowns": unknowns,
+                 "knowns": {n: {"value": v, "source": s} for n, (v, s) in knowns.items()}}
+        d, trace = battery_offline.solve(question, parse)
+        return (d["verification"], (trace.get("retrieve") or {}).get("matched"),
+                {k: round(v, 6) for k, v in (d.get("answer") or {}).items()
+                 if isinstance(v, (int, float))})
+
+    def norm(knowns, unknowns):
+        k, u, rep = normalize_parse(dict(knowns), list(unknowns))
+        return sorted(k), u, rep["unrecognized"]
+
+    # ---- R, V, Q as the sphere's letters: must not fire on Gauss, thermo or circuits.
+    gauss = ("A solid sphere of radius R = 0.1 m carries a charge Q = 2e-9 C spread "
+             "uniformly through its volume. Find the electric field at r = 0.05 m and at "
+             "r = 0.2 m from its centre.")
+    cases["Gauss sphere (R radius, Q given) still routes to the Gauss card"] = (
+        solve(gauss, {"Q": (2e-9, "Q = 2e-9 C"), "R": (0.1, "R = 0.1 m"),
+                      "r_in": (0.05, "r = 0.05 m"), "r_out": (0.2, "r = 0.2 m")},
+              ["E_in", "E_out"], "E&M")[:2],
+        ("verified", "EM-ELEC-GAUSS-SPHERE"))
+    gas = ("2 mol of an ideal gas occupy V = 0.05 m^3 at a pressure of 1.0e5 Pa. Take "
+           "R = 8.314 J/(mol K). Find its temperature.")
+    cases["thermo, V volume: ideal gas card"] = (
+        solve(gas, {"n_moles": (2, "2 mol"), "V": (0.05, "V = 0.05 m^3"),
+                    "P": (1.0e5, "1.0e5 Pa"), "R_gas": (8.314, "R = 8.314 J/(mol K)")},
+              ["T_temp"], "Thermodynamics")[:2],
+        ("verified", "THERMO-IDEAL-GAS"))
+    heat = ("A gas in a 0.01 m^3 cylinder absorbs Q = 500 J of heat while doing 200 J of "
+            "work. Find the change in internal energy.")
+    cases["thermo, V volume and Q_heat: first-law card"] = (
+        solve(heat, {"Q_heat": (500, "Q = 500 J"), "W_work": (200, "200 J"),
+                     "V": (0.01, "0.01 m^3")}, ["delta_U"], "Thermodynamics"),
+        ("verified", "THERMO-FIRST-LAW", {"delta_U": 300.0}))
+    cases["R = gas constant 8.314 with V: Q not renamed"] = (
+        norm({"R": 8.314, "V": 0.05}, ["Q"]), (["R", "V"], ["Q"], []))
+    cases["resistance + V, asked Q: not the sphere"] = (
+        norm({"resistance": 10, "V": 5}, ["Q"]), (["R", "V"], ["Q"], []))
+    cases["V0 (renamed V) + R, asked Q: not the sphere"] = (
+        norm({"V0": 12, "R": 1000}, ["Q"]), (["R", "V"], ["Q"], []))
+    cases["R, V plus C, asked Q: not the sphere"] = (
+        norm({"R": 1000, "V": 12, "C": 1e-6}, ["Q"]), (["C", "R", "V"], ["Q"], []))
+
+    # ---- asked R on DC: not with a resistor network, a capacitor or a radius.
+    cases["R1..R3 network, asked R: stays R"] = (
+        norm({"V": 12, "I": 2, "R1": 4, "R2": 6, "R3": 3}, ["R"]),
+        (["I", "R1", "R2", "R3", "V"], ["R"], []))
+    cases["V, I and C, asked R: stays R"] = (
+        norm({"V": 12, "I": 2, "C": 1e-6}, ["R"]), (["C", "I", "V"], ["R"], []))
+    cases["V, I, asked radius: stays R"] = (
+        norm({"V": 12, "I": 2}, ["radius"]), (["I", "V"], ["R"], []))
+
+    # ---- "fundamental" fills n_harmonic = 1 only when the parse has none and nothing
+    # else in the text names a harmonic, an overtone or a mode.
+    third = ("A guitar string 0.65 m long vibrates in its third harmonic at 660 Hz. Find "
+             "the wave speed on the string.")
+    cases["third harmonic keeps n_harmonic = 3"] = (
+        solve(third, {"L_string": (0.65, "0.65 m"), "f": (660, "660 Hz"),
+                      "n_harmonic": (3, "third harmonic")}, ["v"], "Mechanics"),
+        ("verified", "WAVE-STRING-FIXED", {"v": 286.0, "lambda_": 0.433333}))
+    plain = ("A string 0.5 m long fixed at both ends vibrates at 200 Hz. Find the speed of "
+             "waves on it.")
+    cases["no 'fundamental' in the text: no n_harmonic fill, no card"] = (
+        solve(plain, {"L_string": (0.5, "0.5 m"), "f": (200, "200 Hz")}, ["v"],
+              "Mechanics")[:2], ("unverified", None))
+    mixed = "The fundamental of a 0.5 m string is 100 Hz. Its second harmonic is ..."
+    cases["'fundamental' with another harmonic named: not found"] = (
+        "fundamental" in _found_objects(mixed), False)
+    cases["'fundamental charge': not found"] = (
+        "fundamental" in _found_objects("one fundamental charge e"), False)
+    cases["'fundamental' with an overtone named: not found"] = (
+        "fundamental" in _found_objects("its fundamental and first overtone"), False)
+    k = {"L_string": 0.5, "f": 200, "n_harmonic": 2}
+    _, filled, _, _ = inject_named_objects("A 0.5 m string's fundamental is 200 Hz.", k,
+                                           ["v"], ALL_CARDS, {"n_harmonic": ""})
+    cases["a parsed n_harmonic is never overridden"] = ((k["n_harmonic"], filled), (2, {}))
+
+    # ---- v_wave asked: only renamed on a string.
+    cases["tube wave, asked v_wave: stays v_wave"] = (
+        norm({"I_wave": 10, "d_tube": 0.1, "f": 300}, ["v_wave"]),
+        (["I_wave", "d_tube", "f"], ["v_wave"], []))
+
+    # ---- v2: only a 0 on a collision is dropped.
+    cases["moving second cart v2 = 2 stays unplaced"] = (
+        norm({"m1": 3, "v1": 4, "m2": 5, "v2": 2}, ["vf"]),
+        (["m1", "m2", "v1", "v2"], ["vf"], ["v2"]))
+    cases["v2 = 0 without a collision's knowns stays unplaced"] = (
+        norm({"m": 3, "v2": 0}, ["v"]), (["m", "v2"], ["v"], ["v2"]))
+
+    # ---- t1 is left alone on purpose (no text in normalize_parse; see OFFLINE.md).
+    cases["t1 is not guessed"] = (
+        norm({"theta_deg": 30, "v0": 1.5, "mu": 0.144}, ["t1"]),
+        (["mu", "theta_deg", "v0"], ["t1"], ["t1"]))
+
+    wrong = {name: got for name, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(ALT_PARSES_FIXED)} alternative parses reach the card "
+                  f"({', '.join(ALT_PARSES_FIXED)}); {len(cases) - len(ALT_PARSES_FIXED)} "
+                  "counter-cases unchanged (Gauss R/Q, thermo V/Q_heat, R1..R3, third "
+                  "harmonic, no 'fundamental', moving v2, t1)")
+
+
 def benchmark_scoring_rules():
     """Scoring converts benchmark units to SI and reads degree/percent answers."""
     from answer_match import compare, to_number, Verdict
@@ -1829,6 +3166,80 @@ def benchmark_scoring_rules():
     if to_number(r"29^{\circ}") != 29.0:
         return False, "degree answer not readable"
     return True, "cm/% converted to SI; wrong answers still wrong; degrees readable"
+
+
+def symbolic_scoring_rules():
+    """Symbolic ground truth (boxed LaTeX) is compared to the engine's formula by algebra,
+    not by string. Hand-written cases in UGPhysics answer style -- none taken from the
+    frozen test split. Needs antlr4-python3-runtime==4.11; without it the path must
+    degrade to NOT_COMPARABLE, never to a mismatch, and this check says it skipped."""
+    import sympy as sp
+    from answer_match import compare_symbolic, _engine_expr, _try_parse_latex, Verdict
+    M, X, N = Verdict.MATCH, Verdict.MISMATCH, Verdict.NOT_COMPARABLE
+
+    # Engine side, no antlr needed: the engine's I (current), E (field), Q, gamma are
+    # variables, not sympy's imaginary unit / Euler's number / functions.
+    if {s.name for s in _engine_expr("B*I*L*gamma + q*E + Q*S").free_symbols} != \
+            {"B", "I", "L", "gamma", "q", "E", "Q", "S"}:
+        return False, "engine variables I/E/Q/S/gamma read as sympy constants"
+
+    # Missing (or wrong-version) antlr must degrade, not crash or score wrong. Probe the
+    # real parser FIRST: sympy caches its antlr imports on first use, so hiding antlr4
+    # before that would disable the parser for the rest of the run.
+    have_antlr = _try_parse_latex("x") is not None
+    saved = sys.modules.get("antlr4", "absent")
+    sys.modules["antlr4"] = None
+    try:
+        degraded = compare_symbolic({"T": "2*g*m1*m2/(m1+m2)"}, r"\boxed{\frac{2m_1m_2g}{m_1+m_2}}")
+    finally:
+        if saved == "absent":
+            del sys.modules["antlr4"]
+        else:
+            sys.modules["antlr4"] = saved
+    if degraded[0] != N:
+        return False, f"without antlr4 the symbolic path gave {degraded[0]}, not not_comparable"
+    if not have_antlr:
+        return True, ("antlr4-python3-runtime==4.11 NOT installed: LaTeX cases SKIPPED; "
+                      "path degrades to not_comparable as intended")
+
+    cases = [
+        # same answer written differently
+        ({"a": "g*(m2-m1)/(m1+m2)"}, r"\boxed{-\frac{g(m_1-m_2)}{m_1+m_2}}", M),
+        ({"a": "-g*(m1-m2)/(m1+m2)"}, r"\boxed{\dfrac{g\left(m_2-m_1\right)}{m_1+m_2}}", M),
+        ({"T": "2*g*m1*m2/(m1 + m2)"}, r"\boxed{T = \frac{2 m_1 m_2 g}{m_1 + m_2}}", M),
+        ({"F": "m*v**2/r"}, r"\boxed{m v^2 \cdot \frac{1}{r}}", M),
+        ({"F": "m*v**2/r"}, r"\boxed{mv^2/r}", M),
+        ({"v": "sqrt(2*g*h)"}, r"\boxed{\sqrt{2gh}}", M),
+        ({"v": "sqrt(k/m)*x"}, r"\boxed{x\sqrt{\frac{k}{m}}}", M),
+        ({"T": "2*pi*sqrt(l/g)"}, r"\boxed{2\pi\sqrt{\frac{l}{g}}}", M),
+        ({"v": "k*exp(-b*t)/(c-b) - g/c"}, r"\boxed{v = \frac{k}{c-b}e^{-bt} - \frac{g}{c}}", M),
+        ({"v": "k*exp(-b*t)/(c-b) - g/c"}, r"\boxed{\frac{k}{c-b}\mathrm{e}^{-bt}-\frac{g}{c}}", M),
+        ({"x": "v0*sin(theta)*t"}, r"\boxed{v_0 t \sin\theta}", M),
+        ({"x": "sin(theta)**2 + cos(theta)**2"}, r"\boxed{1}", M),
+        ({"F": "B*I*L*sin(theta)"}, r"\boxed{I L B \sin\theta}", M),
+        ({"E": "Q/(4*pi*epsilon_0*r**2)"}, r"\boxed{\frac{Q}{4\pi\varepsilon_0 r^2}}", M),
+        ({"KE": "m*v**2/2"}, r"\boxed{\frac{1}{2} m v^{2} \text{ J}}", M),
+        ({"v": "v_max*cos(omega*t)"}, r"\boxed{v_{\mathrm{max}}\cos(\omega t)}", M),
+        ({"a": "0", "v": "v"}, r"\boxed{0, v}", M),
+        # genuinely different answers
+        ({"a": "g*(m1-m2)/(m1+m2)"}, r"\boxed{\frac{g(m_2-m_1)}{m_1+m_2}}", X),      # sign
+        ({"T": "g*m1*m2/(m1 + m2)"}, r"\boxed{T = \frac{2 m_1 m_2 g}{m_1 + m_2}}", X),  # factor 2
+        ({"v": "k*exp(b*t)/(c-b) - g/c"}, r"\boxed{v = \frac{k}{c-b}e^{-bt} - \frac{g}{c}}", X),
+        ({"v": "sqrt(g*h)"}, r"\boxed{\sqrt{2gh}}", X),
+        ({"a": "0"}, r"\boxed{0, v}", X),
+        # unreadable truth is not a wrong engine
+        ({"F": "m*a"}, r"\boxed{\vec{F}}", N),
+        ({"T": "2*g*m1*m2/(m1+m2)"}, r"\boxed{\frac{2m_1m_2g}{m_1+m_2}, a = \hat{x}}", N),
+    ]
+    for eng, truth, want in cases:
+        got, detail = compare_symbolic(eng, truth)
+        if got != want:
+            return False, f"{eng} vs {truth}: {got}, expected {want} ({detail})"
+    if _try_parse_latex(r"e^{-bt}") != sp.exp(-sp.Symbol("b") * sp.Symbol("t")):
+        return False, "e^{-bt} not read as the exponential"
+    return True, (f"{len(cases)} LaTeX cases: equal forms match (\\frac/\\dfrac/\\cdot/\\left, "
+                  "m_1~m1, e^{x}, units dropped); sign / factor-2 errors mismatch; "
+                  "unreadable LaTeX is not_comparable")
 
 
 def phase1_end_to_end():
@@ -1853,14 +3264,29 @@ if __name__ == "__main__":
     check("symbolic coverage", symbolic_coverage)
     check("symbolic input mode", symbolic_input_mode)
     check("partial closure", partial_closure_rules)
+    check("relative residual tolerance", relative_residual_rules)
     check("book-checked cards", book_checked_cards)
+    check("book-checked E&M cards", book_checked_em_cards)
+    check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)
+    check("DEV-split cards", dev_split_cards)
+    check("DEV-split cards, second pass", dev_split_cards_2)
+    check("DEV-split cards, third pass", dev_split_cards_3)
+    check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
+    check("parse used every given quantity", unused_quantity_rules)
     check("physical sense rules", physical_sense_rules)
+    check("ampere counts as a unit", ampere_unit_rules)
     check("grounding rules", grounding_rules)
+    check("grounding reads words and expressions", grounding_words_rules)
+    check("parser evaluates written expressions", parser_expression_rules)
+    check("model reply skips thought parts", gemini_reply_thought_parts)
+    check("grounding keeps written minus signs", grounding_sign_rules)
+    check("sign message names the quantity", sign_message_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
     check("benchmark scoring units", benchmark_scoring_rules)
+    check("symbolic answer comparison", symbolic_scoring_rules)
     check("glossary covers every card variable", glossary_covers_cards)
     check("identity scoping enforced", identity_scoping_enforced)
     print("\nPhase 2 invariants")
@@ -1868,6 +3294,8 @@ if __name__ == "__main__":
     check("grade feedback hides the answer", grade_feedback_safe)
     check("grade API parses once", grade_api_parses_once)
     check("grounded parse and grade", grounded_parse_and_grade)
+    check("battery replays offline", battery_offline_rules)
+    check("alternative parses reach the card", alt_parse_naming_rules)
     print("\nAuth invariants")
     check("Supabase token rules", supabase_token_rules)
     check("server auth paths", server_auth_paths)

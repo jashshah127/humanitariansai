@@ -33,7 +33,7 @@ from variable_glossary import (
     inject_named_objects,
     GLOSSARY,
 )
-from grounding import check_grounding
+from grounding import check_grounding, expression_value, unused_quantities
 
 # The problem text goes between these two lines. A student can type anything, including
 # these markers, so _fence() shortens every run of 3+ angle brackets in the text first:
@@ -138,6 +138,16 @@ class ClaudeLLM:
 
 
 
+def _reply_text(data):
+    """The answer text of a generateContent reply. Thinking models (Gemma 4, newer
+    Gemini) can return their reasoning as separate parts marked "thought": true, ahead
+    of the answer; taking parts[0] then hands the reasoning to the JSON parser. Thought
+    parts are skipped; if every part is marked as thought, the last one is used."""
+    parts = data["candidates"][0]["content"]["parts"]
+    answer = [p.get("text", "") for p in parts if not p.get("thought")]
+    return "".join(answer) if answer else parts[-1].get("text", "")
+
+
 class GeminiLLM:
     """FREE option. Google AI Studio's free tier needs no credit card and does not
     expire: roughly 1,500 requests/day at 15 RPM on Flash models, which is ample for a
@@ -158,8 +168,9 @@ class GeminiLLM:
     this provider at anything student-linked. Use a paid tier or a local model for that.
     """
 
-    def __init__(self, model="gemini-3.6-flash", min_interval=6.5):
+    def __init__(self, model="gemini-3.6-flash", min_interval=6.5, timeout=180):
         self.model = model
+        self.timeout = timeout             # larger open models (Gemma) can take > 60 s
         self.min_interval = min_interval   # ~9 req/min, under the 10 RPM free-tier floor
         self._last = 0.0
 
@@ -196,9 +207,9 @@ class GeminiLLM:
         })
         for attempt in range(4):
             try:
-                with urllib.request.urlopen(req, timeout=60) as r:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = _json.loads(r.read())
-                return data["candidates"][0]["content"]["parts"][0]["text"]
+                return _reply_text(data)
             except Exception as e:
                 detail = ""
                 if hasattr(e, "read"):
@@ -363,6 +374,9 @@ def parse_problem(raw_problem, llm):
                                               "named_object": who supplied each known
         grounding   {name: entry}          -- grounding.check_grounding(): was each
                                               model-supplied value written in the text?
+        unused_given [text, ...]           -- grounding.unused_quantities(): values the
+                                              problem gives with a unit ("5.7 m/s") that
+                                              no known uses. Problem text: keep out of logs
         raw         the model's own JSON, kept for debugging
     """
     prompt = PARSE_PROMPT.format(glossary=glossary_for_prompt(), problem=_fence(raw_problem))
@@ -394,7 +408,10 @@ def parse_problem(raw_problem, llm):
     # form the prompt asks for: "Q": {"value": "Q"}, "omega": {"value": "\\omega"}, or
     # even a description ("point charge at the center"). Failing the whole parse on
     # that threw away problems that were read correctly. Instead:
-    #   * a string that is really a number ("4.5") becomes that number;
+    #   * a string that is really a number ("4.5") becomes that number, and so does a
+    #     small written expression of numbers, sqrt and pi ("sqrt(3)/12", "1/8", "2*pi");
+    #     read by grounding.expression_value(), never eval()'d -- anything with a name in
+    #     it ("m", "g*h") is not one and stays symbolic;
     #   * any other string makes that variable symbolic, under ITS OWN name -- the text
     #     is never trusted as a value (a model that wrote "a": "b" swapped two radii);
     #   * every coercion is reported, and a string that looks like a formula is
@@ -410,6 +427,11 @@ def parse_problem(raw_problem, llm):
             continue
         except ValueError:
             pass
+        x = expression_value(v)
+        if x is not None:
+            values[n] = x
+            coerced[n] = v
+            continue
         values[n] = sp.Symbol(n)
         symbolic_names.append(n)
         coerced[n] = v
@@ -453,6 +475,9 @@ def parse_problem(raw_problem, llm):
     # V-05: a model-supplied number must be written in the problem. Checked against the
     # ORIGINAL text, not the fenced copy in the prompt.
     grounding = check_grounding(raw_problem, knowns, sources, provenance)
+    # The reverse check: a quantity the problem gives that the parse left out entirely
+    # (a second ball's speed) means the answer may be for a different problem.
+    unused_given = unused_quantities(raw_problem, knowns)
 
     return {
         "knowns": knowns,
@@ -468,6 +493,7 @@ def parse_problem(raw_problem, llm):
         "formula_given_as_value": formula_values,
         "provenance": provenance,
         "grounding": grounding,
+        "unused_given": unused_given,
         "notes": payload.get("notes", ""),
         "raw": payload,
     }

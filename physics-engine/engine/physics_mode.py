@@ -36,7 +36,7 @@ from pipeline import solve_physics_problem,symbolic_latex
 from event_log import EventLog
 import sanity
 from formula_kb import ALL_CARDS
-from grounding import ungrounded, reason_text
+from grounding import ungrounded, reason_text, unused_reason
 
 _CARDS_BY_ID = {c.id: c for c in ALL_CARDS}
 
@@ -238,6 +238,9 @@ def review_reasons(solution, parsed):
        projectile card answered one ball's range instead.
     3. A value the card used came from the model but is not written in the problem
        (V-05): a hallucinated or garbled number, e.g. 1.6e-18 for 1.6 x 10^-19.
+    4. The reverse: the problem gives a quantity with a unit that no parsed known uses
+       (grounding.unused_quantities). Problem 1565's parse dropped the second ball's
+       5.7 m/s and 60 degrees entirely, so rule 2 never saw them.
     """
     reasons = []
     if solution.get("status") != "solved":
@@ -253,7 +256,10 @@ def review_reasons(solution, parsed):
         reasons += sanity.problems(card, parsed, solution.get("final_answer"))
     blockers = grounding_blockers(solution, parsed.get("grounding"))
     if blockers:
-        reasons.append(reason_text(blockers))
+        reasons.append(reason_text(blockers, parsed.get("grounding")))
+    unused = parsed.get("unused_given")
+    if unused:
+        reasons.append(unused_reason(unused))
     return reasons
 
 
@@ -362,7 +368,7 @@ class PhysicsEngineMode:
                 explanation=("More than one physical principle fits what was given, and they "
                              "disagree. Each result below is computed correctly; choosing "
                              "between them needs the problem's context."
-                             + (" Also check the setup: " + reason_text(blockers) + "."
+                             + (" Also check the setup: " + reason_text(blockers, grounding) + "."
                                 if blockers else "")),
                 sources=parsed["sources"],
                 grounding=grounding,
