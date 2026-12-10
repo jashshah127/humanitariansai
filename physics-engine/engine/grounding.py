@@ -814,3 +814,169 @@ def reason_text(names, grounding=None):
         parts.append("the values used for " + ", ".join(rest)
                      + " don't match any number written in the problem")
     return "; ".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Given quantities the parse left out
+# ---------------------------------------------------------------------------
+# The check above asks "is every value the model used written in the problem?". This
+# one asks the reverse: "did the parse use every quantity the problem gives?". A parse
+# that silently drops a value answers a different problem. UGPhysics DEV, gemini parser:
+# two balls (9.8 m/s at 30 degrees, 5.7 m/s at 60 degrees), the parse kept only the
+# first, and the projectile card answered one ball's range under a Verified badge.
+#
+# A GIVEN QUANTITY is a number written with a unit this module reads (the strict unit
+# table above, not sanity's "any letters" test: "2 balls" has no unit here). Left out,
+# so that a doubt never costs a Verified badge:
+#   * numbers with no unit (counts, labels, years, list numbering);
+#   * number words ("one second" may be "the second ball") and harmonic words;
+#   * percentages: a parse often turns "rises by 20%" into a factor of 1.2;
+#   * a number right after a label word ("Example 6.14 A ball" is not 6.14 amperes),
+#     a number ending in a dot ("2. A block": list numbering or a sentence end), and a
+#     year-like integer glued to "s" ("the 1990s");
+#   * a unit this module recognises but cannot convert (Fahrenheit, "m/furlong").
+# A plain number inside a written expression (the 8 in "1/8 m") is not given on its own:
+# the expression is.
+#
+# A given quantity is USED when one of its SI readings (5 cm -> 0.05; a Celsius reading
+# as kelvin or as an interval) is within REL_TOL of
+#   * any parsed known's value, whoever supplied it (model, constant, named object);
+#   * any value the engine supplies itself: a constant ("g = 9.8 m/s^2" written in the
+#     text, which the prompt says not to report) or a named object's value;
+#   * twice or half a known (a diameter given, a radius used), its reciprocal or 2 pi
+#     times either (a period given, a frequency or angular frequency used), or an
+#     angle's value in radians;
+#   * the sum or difference of it and another given quantity with the same unit
+#     ("from 20 °C to 80 °C" used as a 60 K change).
+# Repeated mentions of the same value count once. Same safety rules as the rest of this
+# module: no eval, linear patterns, pure, nothing raises. Unlike check_grounding, the
+# result holds short pieces of the problem text (the value and its unit), because the
+# message must name them: keep it out of logs.
+# ---------------------------------------------------------------------------
+_LABEL_BEFORE = re.compile(
+    r"(?:\b(?:example|problem|exercise|question|figure|table|section|chapter|equation"
+    r"|part|step|case|item|page|number)\s{0,3}\.?"
+    r"|\b(?:ex|prob|fig|sec|ch|eq|no)\.|#)\s{0,3}$",
+    re.IGNORECASE)
+_LATEX_LEFTOVER = re.compile(r"\\(?:times|cdot)|[{}]")
+_SPACE_RUN = re.compile(r"\s+")
+_SIG_FIGS = 4   # repeated mentions are the same value at this precision
+
+GivenQuantity = namedtuple("GivenQuantity", "text unit values")
+
+
+def _display(scan, start, core_end, end):
+    """The written value and unit, tidied for a message: "5.7 m/s", "60°"."""
+    def tidy(s):
+        s = _LATEX_LEFTOVER.sub(lambda m: {"\\times": "×", "\\cdot": "·"}.get(m.group(0), ""), s)
+        return _SPACE_RUN.sub(" ", s).strip()
+    core, unit = tidy(scan[start:core_end]), tidy(scan[core_end:end])
+    if unit.endswith(")") and unit.count(")") > unit.count("("):
+        unit = unit[:-1]   # the power pattern takes a closing bracket: "(g=9.8 m/s^2)"
+    unit = unit.replace(_MU + " ", _MU).replace(_MICRO + " ", _MICRO)
+    if unit.startswith(("°", "º")):
+        return core + unit, unit
+    return f"{core} {unit}", unit
+
+
+def given_quantities(problem_text):
+    """Every quantity the problem gives with a unit, once per value, in text order, as
+    GivenQuantity(text, unit, values): text is the value and unit as written ("5.7 m/s"),
+    values the SI readings it allows. See the notes above for what is left out."""
+    text = problem_text if isinstance(problem_text, str) else ""
+    if not text:
+        return []
+    scan = _scan_copy(text)
+    extras = [n for n in _extract_extras(scan) if n.only is None]
+    spans = [(n.start, n.core_end) for n in extras]
+    plain = [n for n in _numbers_in_scan(scan)
+             if (scan[n.start].isdigit() or scan[n.start] == ".")
+             and not any(lo <= n.start and n.core_end <= hi for lo, hi in spans)]
+    out, seen = [], set()
+    for num in sorted(plain + extras, key=lambda n: n.start):
+        core = scan[num.start:num.core_end]
+        if core.endswith(".") or _LABEL_BEFORE.search(scan, max(0, num.start - 16),
+                                                      num.start):
+            continue
+        if _PERCENT.match(scan, num.core_end):
+            continue
+        unit = _unit(scan, num.core_end)
+        if unit is None or not unit[0]:
+            continue
+        factors, celsius, end = unit
+        if (scan[num.core_end:end] == "s" and core.isdigit()
+                and 1000 <= int(core) <= 2999):
+            continue    # "the 1990s"
+        if celsius:
+            values = (num.signed + _CELSIUS_OFFSET, num.value)
+        else:
+            values = tuple(num.value * f for f in factors)
+        values = tuple(v for v in values if math.isfinite(v))
+        if not values:
+            continue
+        key = tuple(sorted(float(f"{v:.{_SIG_FIGS}g}") for v in values))
+        if key in seen:
+            continue
+        seen.add(key)
+        shown, unit_text = _display(scan, num.start, num.core_end, end)
+        out.append(GivenQuantity(shown, unit_text, values))
+    return out
+
+
+def _engine_values():
+    """Values the engine supplies itself: the constant table and every named object."""
+    vals = [v for v in CONSTANTS.values()]
+    for obj in NAMED_OBJECTS.values():
+        vals += list((obj.get("values") or {}).values())
+    return [x for x in (_number(v) for v in vals) if x is not None]
+
+
+def _readings(q):
+    """What the parse may have made of a given quantity: its SI value, twice or half it
+    (a diameter given, a radius used), its reciprocal and 2 pi times either (a period
+    given, a frequency or angular frequency used), and radians for an angle."""
+    out = []
+    for c in q.values:
+        out += [c, 2 * c, c / 2, _TWO_PI * c]
+        if c:
+            out += [1 / c, _TWO_PI / c]
+        if q.unit.lower().startswith(("°", "º", "deg")):
+            out.append(math.radians(c))
+    return out
+
+
+def _used(q, targets, given):
+    if any(_close(r, t) for r in _readings(q) for t in targets):
+        return True
+    for other in given:    # "from 20 °C to 80 °C" used as a 60 K change
+        if other is q or other.unit != q.unit:
+            continue
+        for c in q.values:
+            for o in other.values:
+                if any(_close(c - o, t) or _close(c + o, t) for t in targets):
+                    return True
+    return False
+
+
+def unused_quantities(problem_text, knowns):
+    """The quantities the problem gives with a unit that no parsed known uses, as written
+    ("5.7 m/s"), in text order. [] when every given quantity is accounted for. Holds
+    pieces of the problem text: for the student-facing message, never for logs."""
+    given = given_quantities(problem_text)
+    if not given:
+        return []
+    knowns = knowns if isinstance(knowns, dict) else {}
+    targets = [x for x in (_number(v) for v in knowns.values()) if x is not None]
+    targets += _engine_values()
+    return [q.text for q in given if not _used(q, targets, given)]
+
+
+def unused_reason(texts):
+    """"the problem gives 5.7 m/s, but the parse did not use it", or "" for none."""
+    texts = list(texts or [])
+    if not texts:
+        return ""
+    if len(texts) == 1:
+        return f"the problem gives {texts[0]}, but the parse did not use it"
+    listed = ", ".join(texts[:-1]) + " and " + texts[-1]
+    return f"the problem gives {listed}, but the parse did not use them"

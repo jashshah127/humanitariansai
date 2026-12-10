@@ -2218,6 +2218,117 @@ def review_badge_rules():
         return False, f"unplaced quantity still shown as {extra.verification}"
     return True, "clean parse -> Verified; unplaced quantity -> Needs review with the answer shown"
 
+
+def unused_quantity_rules():
+    """The reverse of grounding: a quantity the problem gives with a unit that the parse
+    left out entirely means Needs review, naming the value (UGPhysics DEV 1565: a second
+    ball's speed and angle were dropped, and one ball's range was badged Verified). Our
+    own wording and numbers here, never the benchmark's text."""
+    import json as _json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+    from event_log import EventLog
+    from grounding import unused_quantities, unused_reason
+    from parse import StubLLM, parse_problem
+    from physics_mode import PhysicsEngineMode
+
+    def run(text, knowns, unknowns, log=None):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply, event_log=log).solve(text, "s1")
+
+    cases = {}
+    two = ("Two stones are thrown at the same moment from two different spots on level "
+           "ground. Stone P leaves at 12 m/s, 35° above the horizontal; stone Q leaves at "
+           "7.5 m/s, 50° above the horizontal. They meet in mid-air. How far apart were "
+           "the two spots?")
+    one_ball = {"v0": 12, "theta_deg": 35}
+    log = EventLog()
+    r = run(two, one_ball, ["range_"], log=log)
+    cases["second stone dropped -> needs review, answer shown, values named"] = (
+        (r.verification, r.answer is not None, r.card_id,
+         "the problem gives 7.5 m/s and 50°, but the parse did not use them"
+         in (r.explanation or "")),
+        ("needs_review", True, "MECH-KIN-PROJ", True))
+    cases["the named values stay out of the event log"] = (
+        "7.5 m/s" in _json.dumps(log.events, default=str), False)
+
+    # Every value placed: this rule is quiet (rule 2, unplaced names, still applies).
+    four = dict(one_ball, v0_2=7.5, theta_deg_2=50)
+    cases["all four values in the parse -> nothing unused"] = (
+        parse_problem(two, lambda prompt: _json.dumps({"knowns": four,
+                                                        "unknowns": ["range_"]}))
+        ["unused_given"], [])
+    single = ("A stone is thrown from level ground at 12 m/s, 35° above the horizontal. "
+              "How far away does it land?")
+    r = run(single, one_ball, ["range_"])
+    cases["one stone, fully used -> verified"] = (r.verification, "verified")
+
+    # Things that are not a given quantity, or that the parse did use.
+    quiet = [
+        ("unitless numbers", "Two balls and 3 springs sit at point A; ball 1 moves at 4 m/s.",
+         {"v0": 4}),
+        ("years", "In 1998, and again in the 1990s, a cart moved at 4 m/s.", {"v0": 4}),
+        ("example label", "Example 6.14 A 2 kg block slides at 4 m/s.", {"m": 2, "v0": 4}),
+        ("list numbering", "1. A 2 kg block.\n2. It slides at 4 m/s.", {"m": 2, "v0": 4}),
+        ("percentage", "A 2 kg block loses 20% of its 4 m/s speed.", {"m": 2, "v0": 4}),
+        ("cm parsed in m", "A wheel of radius 5 cm turns once.", {"r": 0.05}),
+        ("diameter given, radius used", "A disk 30 cm across spins.", {"R": 0.15}),
+        ("g written, engine constant", "A 3 kg ball falls (g = 9.8 m/s²) 2 m.", {"m": 3, "h": 2}),
+        ("same value twice", "A 2 kg cart at 4 m/s hits a 2 kg cart.", {"m1": 2, "m2": 2, "v0": 4}),
+        ("Celsius change", "Water warms from 20 °C to 80 °C.", {"delta_T": 60}),
+        ("degrees used as radians", "A ramp at 30° is 2 m long.", {"theta": 0.5236, "L": 2}),
+    ]
+    for what, text, knowns in quiet:
+        cases[f"quiet: {what}"] = (unused_quantities(text, knowns), [])
+    cases["a value written twice is named once"] = (
+        unused_quantities("It moves at 5.4 m/s; later, again 5.4 m/s, and it has 2 kg.",
+                          {"m": 2}), ["5.4 m/s"])
+    cases["message names the value with its unit"] = (
+        unused_reason(["5.4 m/s"]), "the problem gives 5.4 m/s, but the parse did not use it")
+
+    # Grade mode refuses the same parse, on both paths. A browser's `parsed` carries the
+    # injected g, as /parse returns it.
+    real_llm = server._llm
+    try:
+        stub = StubLLM({"stones": {"knowns": one_ball, "unknowns": ["range_"],
+                                   "topic_hint": "Mechanics"}})
+        server._llm = lambda: stub
+        setup = server.api_parse({"query": two})
+        cases["/parse: not gradable, value named"] = (
+            (setup["gradable"], "7.5 m/s" in (setup["reason"] or "")), (False, True))
+        g = server.api_grade({"query": two, "student_answer": {"range_": 2.0},
+                              "parsed": {"knowns": dict(one_ball, g=9.8), "unknowns": ["range_"],
+                                         "topic_hint": "Mechanics"}})
+        cases["/grade with parsed: not assessable, value named"] = (
+            (g["assessment"], "7.5 m/s" in g["feedback"]), ("not_assessable", True))
+        g = server.api_grade({"query": single, "student_answer": {"range_": 1.0},
+                              "parsed": {"knowns": dict(one_ball, g=9.8), "unknowns": ["range_"],
+                                         "topic_hint": "Mechanics"}})
+        cases["/grade, one stone: graded"] = (g["assessment"] != "not_assessable", True)
+    finally:
+        server._llm = real_llm
+
+    # The 23 hand-written correct battery parses (and their alternatives) use every
+    # quantity their question gives: the rule must not fire on any of them.
+    sys.path.insert(0, HERE)
+    import battery_offline
+    battery, parses = battery_offline.load()
+    fired = []
+    for case in battery:
+        fixture = parses[case["id"]]
+        for p in [fixture["parse"]] + [a["parse"] for a in fixture.get("alternatives", [])]:
+            got = parse_problem(case["question"], lambda prompt: _json.dumps(p))["unused_given"]
+            if got:
+                fired.append((case["id"], got))
+    cases["battery correct parses: none flagged"] = ((len(battery), fired), (23, []))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("dropped second stone -> Needs review naming 7.5 m/s and 50°, answer shown; "
+                  "/parse and /grade refuse it; units, labels, years, %, cm->m, g, repeats "
+                  "quiet; 0/23 battery parses flagged")
+
 def physical_sense_rules():
     """Negative inputs, missing units and faster-than-light answers are never Verified,
     and say why; zero, LaTeX units and 'starts from rest' are not flagged."""
@@ -3162,6 +3273,7 @@ if __name__ == "__main__":
     check("DEV-split cards, third pass", dev_split_cards_3)
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
+    check("parse used every given quantity", unused_quantity_rules)
     check("physical sense rules", physical_sense_rules)
     check("ampere counts as a unit", ampere_unit_rules)
     check("grounding rules", grounding_rules)
