@@ -2618,6 +2618,31 @@ def grounded_parse_and_grade():
                   "errors exactly as before")
 
 
+# Physics battery cases that pass offline with correct parses (eval/battery_offline.py).
+# Exact on purpose: a regression OR an improvement fails this check, so the number here,
+# and tests/battery/OFFLINE.md, get updated on purpose.
+BATTERY_OFFLINE_PASS = 22
+
+
+def battery_offline_rules():
+    """The 23 physics battery cases, replayed with hand-written correct parses through the
+    live solve path (grounding, sanity and badges included). Engine side only."""
+    sys.path.insert(0, HERE)
+    import battery_offline
+    rows, _, errors = battery_offline.run()
+    if errors:
+        return False, f"fixture errors: {errors}"
+    passed = [r["id"] for r in rows if r["passed"]]
+    failed = [f"{r['id']} ({r['category']})" for r in rows if not r["passed"]]
+    detail = (f"{len(passed)}/{len(rows)} pass offline; failing: "
+              f"{', '.join(failed) or 'none'}")
+    if len(passed) != BATTERY_OFFLINE_PASS:
+        return False, (f"expected exactly {BATTERY_OFFLINE_PASS} to pass, got {detail}. "
+                       "Update BATTERY_OFFLINE_PASS and tests/battery/OFFLINE.md if this is "
+                       "an improvement")
+    return True, detail
+
+
 def benchmark_scoring_rules():
     """Scoring converts benchmark units to SI and reads degree/percent answers."""
     from answer_match import compare, to_number, Verdict
@@ -2752,6 +2777,7 @@ if __name__ == "__main__":
     check("grade feedback hides the answer", grade_feedback_safe)
     check("grade API parses once", grade_api_parses_once)
     check("grounded parse and grade", grounded_parse_and_grade)
+    check("battery replays offline", battery_offline_rules)
     print("\nAuth invariants")
     check("Supabase token rules", supabase_token_rules)
     check("server auth paths", server_auth_paths)
