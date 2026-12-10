@@ -20,12 +20,12 @@ SCOPE, stated honestly:
   DOES   compare numeric answers with relative tolerance, so 3.27 == 3.2667.
   DOES   handle multi-answer rows and pick the best assignment.
   DOES   flag symbolic ground truth as NOT_COMPARABLE rather than scoring it wrong.
-  DOES NOT parse LaTeX into sympy expressions. sympy's parse_latex needs the antlr4
-         runtime, which is not installed in this environment (no network), so rather
-         than write an untested LaTeX parser, symbolic rows are explicitly reported as
-         out of scope. See MEASUREMENT.md -- 87% of UGPhysics is symbolic, so this is
-         the single biggest thing standing between us and a full benchmark number, and
-         it is called out rather than hidden inside an accuracy figure.
+  DOES   compare symbolic answers (compare_symbolic) by parsing the boxed LaTeX with
+         sympy's parse_latex, which needs antlr4-python3-runtime==4.11. Tested on
+         hand-written cases in eval/ci_check.py; without antlr4 it degrades to
+         NOT_COMPARABLE. NOT yet run over the benchmark -- see MEASUREMENT.md; 87% of
+         UGPhysics is symbolic, so that run is the single biggest thing standing between
+         us and a full benchmark number.
 """
 import re
 
