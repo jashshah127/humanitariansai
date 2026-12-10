@@ -78,12 +78,14 @@ Tutor mode renders the same solution object as a hint ladder and withholds the a
 
 ## Formula cards
 
-`engine/formula_kb.py` holds 40 cards across mechanics, electricity and magnetism, waves and
-thermodynamics. Every card solves symbolically (a general formula, not just a number); 20 also
+`engine/formula_kb.py` holds 54 cards across mechanics, electricity and magnetism, waves and
+thermodynamics. Every card solves symbolically (a general formula, not just a number); 34 also
 carry an independent check that re-derives the answer by a different route. New cards are
 tested against values printed in a textbook, not against themselves (`book-checked` lines in
 `eval/ci_check.py`), and each comes with a case that must still decline when an input is
-missing.
+missing. [`eval/dev_gap_analysis.md`](eval/dev_gap_analysis.md) reads the 83 DEV-split problems
+by hand and records which a card covers, which a new card could cover, and which are out of
+reach (an engine-side analysis, not an accuracy number).
 
 ## Structure
 
