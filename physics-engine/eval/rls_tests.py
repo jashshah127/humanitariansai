@@ -32,6 +32,7 @@ RUN = uuid.uuid4().hex[:8]                 # unique per run, so runs never colli
 EMAIL = "rlstest-{}-" + RUN + "@test.dev"
 PASSWORD = "local-only-Passw0rd!"
 TEXT_TAG = f"[rls-test {RUN}]"
+FEEDBACK_CARD = f"rls-test-{RUN}"           # card_id on this run's feedback rows
 DB_CONTAINER = "supabase_db_local-dev"
 CLI = [shutil.which("npx") or "npx", "supabase@2.121.0"]
 
@@ -809,13 +810,14 @@ def privilege_tests():
     def has(role, table, priv):
         return sql(f"select has_table_privilege('{role}', 'public.{table}', '{priv}')") == "t"
 
-    tables = ["profiles", "topics", "problems_log", "admin_alerts", "admin_digests", "guest_usage", "guest_daily_usage"]
+    tables = ["profiles", "topics", "problems_log", "admin_alerts", "admin_digests", "guest_usage", "guest_daily_usage","answer_feedback", "answer_feedback_usage"]
     check("signed-out visitors hold no privilege on any app table",
           [t for t in tables for pr in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE") if has("anon", t, pr)], [])
     check("signed-in users can never DELETE or TRUNCATE app tables",
           [t for t in tables for pr in ("DELETE", "TRUNCATE") if has("authenticated", t, pr)], [])
-    check("signed-in users read only profiles, topics, problems_log, admin_alerts, admin_digests",
-          sorted(t for t in tables if has("authenticated", t, "SELECT")), ["admin_alerts", "admin_digests", "problems_log", "profiles", "topics"])
+    check("signed-in users read only profiles, topics, problems_log, admin_alerts, admin_digests, answer_feedback",
+          sorted(t for t in tables if has("authenticated", t, "SELECT")),
+          ["admin_alerts", "admin_digests", "answer_feedback", "problems_log", "profiles", "topics"])
     check("trigger functions can't be executed by browser roles",
           sql("select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated']) r, "
               "unnest(array['public.handle_new_user()','public.problems_log_stamp_admin_edit()']::regprocedure[]) f"), "f")
@@ -931,6 +933,68 @@ def guest_tests(alice):
     check("deleting a guest deletes their usage row",
           sql(f"select count(*) from public.guest_usage where user_id = '{g_id}'"), "0")
 
+def feedback_tests(alice, admin):
+    print("\nanswer feedback (submit_answer_feedback)")
+    (a_tok, a_id), (adm_tok, _) = alice, admin
+    g_tok, g_id = sign_in_guest()
+    card = FEEDBACK_CARD                    # tags this run's rows, for the clean-up below
+
+    def send(tok, helpful=True, reason=None, verification="verified", mode="solve", card_id=card):
+        return call("POST", "/rest/v1/rpc/submit_answer_feedback", tok,
+                    {"p_helpful": helpful, "p_reason": reason, "p_verification": verification,
+                     "p_mode": mode, "p_card_id": card_id})
+
+    check("a signed-in user sends 'helpful'", send(a_tok)[0] in (200, 204), True)
+    check("a signed-in user sends 'not helpful' with a reason",
+          send(a_tok, False, "misread_problem", "needs_review", "tutor")[0] in (200, 204), True)
+    check("a guest can send feedback", send(g_tok, verification="unverified")[0] in (200, 204), True)
+    st, d = send(None)
+    check("no login cannot send feedback (42501)", (st in (401, 403), code(d)), (True, "42501"))
+
+    bad = {"a reason with 'helpful'": dict(helpful=True, reason="wrong_answer"),
+           "an unknown reason": dict(helpful=False, reason="bad_vibes"),
+           "an unknown label": dict(verification="correct"),
+           "grade mode": dict(mode="grade"),
+           "a 101-character card id": dict(card_id="x" * 101)}
+    for label, kw in bad.items():
+        st, d = send(a_tok, **kw)
+        check(f"refused: {label} (22023)", (st, code(d)), (400, "22023"))
+
+    rows = f"/rest/v1/answer_feedback?select=helpful,reason,verification,mode,created_at&card_id=eq.{card}"
+    st, d = call("GET", rows, adm_tok)
+    check("an admin reads this run's 3 rows", (st, len(d) if isinstance(d, list) else d), (200, 3))
+    check("  ...every row's time is a whole hour",
+          all(r["created_at"].endswith(":00:00+00:00") for r in d) if st == 200 else d, True)
+    check("  ...and no row has a user column", sql(
+        "select count(*) from information_schema.columns where table_schema = 'public' "
+        "and table_name = 'answer_feedback' and column_name like '%user%'"), "0")
+    check("a non-admin reads nothing", reads_nothing(*call("GET", rows, a_tok)), True)
+    check("no login reads nothing", reads_nothing(*call("GET", rows)), True)
+
+    st, d = call("POST", "/rest/v1/answer_feedback", a_tok,
+                 {"helpful": True, "verification": "verified", "mode": "solve", "card_id": card})
+    check("a user cannot insert rows directly (42501)", (st in (401, 403), code(d)), (True, "42501"))
+    st, d = call("DELETE", f"/rest/v1/answer_feedback?card_id=eq.{card}", adm_tok, prefer="return=representation")
+    check("an admin cannot delete feedback",
+          (st, d) == (200, []) or (st in (401, 403) and code(d) == "42501"), True)
+    for tok, who in ((a_tok, "a user"), (None, "no login")):
+        check(f"{who} reads nothing from answer_feedback_usage",
+              reads_nothing(*call("GET", "/rest/v1/answer_feedback_usage?select=*", tok)), True)
+
+    # Daily cap: put alice one click under it, then two more clicks.
+    sql(f"update public.answer_feedback_usage set used = 99 where user_id = '{a_id}'")
+    last, over = send(a_tok), send(a_tok)
+    check("the 100th click of the day is accepted", last[0] in (200, 204), True)
+    check("the 101st is refused with feedback_limit",
+          (over[0], field(over[1], "message")), (400, "feedback_limit"))
+    check("  ...and isn't counted", sql(f"select used from public.answer_feedback_usage where user_id = '{a_id}'"), "100")
+    sql(f"update public.answer_feedback_usage set day = day - 1 where user_id = '{a_id}'")
+    check("the cap starts over the next day", send(a_tok)[0] in (200, 204), True)
+
+    sql(f"delete from auth.users where id = '{g_id}'")
+    check("deleting an account deletes its usage row",
+          sql(f"select count(*) from public.answer_feedback_usage where user_id = '{g_id}'"), "0")
+
 # ---------------------------------------------------------------- main
 
 if __name__ == "__main__":
@@ -955,6 +1019,7 @@ if __name__ == "__main__":
         privilege_tests()
         role_tests(alice, bob, admin)
         guest_tests(alice)
+        feedback_tests(alice, admin)
     finally:
         if GUESTS:
             ids = ",".join(f"'{g}'" for g in GUESTS)
@@ -963,6 +1028,7 @@ if __name__ == "__main__":
             sql(f"update public.guest_daily_usage set used = greatest(used - {GUEST_DAILY_ADDED[0]}, 0) "
                 "where day = (now() at time zone 'utc')::date")          # give back today's total
         sql(f"delete from public.problems_log where problem_text like '{TEXT_TAG}%'")
+        sql(f"delete from public.answer_feedback where card_id = '{FEEDBACK_CARD}'")
         sql("delete from public.admin_alerts where window_end < '2026-07-01'")      # alert tests use Apr-Jun
         sql(f"delete from auth.users where email like 'rlstest-%-{RUN}@test.dev'")    # cascades to profiles
         print("\ncleaned up this run's users and rows")

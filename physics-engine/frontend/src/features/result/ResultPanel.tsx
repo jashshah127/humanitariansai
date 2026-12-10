@@ -6,6 +6,8 @@ import { AnswerList } from "./AnswerList.tsx";
 import { CandidateList } from "./CandidateList.tsx";
 import { HintLadder } from "./HintLadder.tsx";
 import { WhyPanel } from "./WhyPanel.tsx";
+import { AnswerFeedback } from "./AnswerFeedback.tsx";
+import type { FeedbackStore } from "../../api/feedback.ts";
 import { Visualization } from "../visualization/Visualization.tsx";
 import styles from "./result.module.css";
 
@@ -13,6 +15,10 @@ export interface ResultPanelProps {
   data: SolveResponse;
   /** True while a newer request is in flight; the old result stays visible but dimmed. */
   busy?: boolean;
+  /** Shows "Was this helpful?" under the result. Off by default; the workspace turns it on. */
+  feedback?: boolean;
+  /** For tests: where feedback is sent. Defaults to Supabase. */
+  feedbackStore?: FeedbackStore;
 }
 
 /**
@@ -21,7 +27,12 @@ export interface ResultPanelProps {
  * per-mode views -- so there is no code path that shows an answer without it.
  * `route` is never rendered (contract: debug only).
  */
-export function ResultPanel({ data, busy = false }: ResultPanelProps) {
+export function ResultPanel({
+  data,
+  busy = false,
+  feedback = false,
+  feedbackStore,
+}: ResultPanelProps) {
   const state = normalizeVerification(data.verification);
   const answer = data.answer && Object.keys(data.answer).length > 0 ? data.answer : null;
   const candidates = data.candidates ?? [];
@@ -69,7 +80,15 @@ export function ResultPanel({ data, busy = false }: ResultPanelProps) {
         />
 
         {data.explanation && <p className={styles.explanation}>{data.explanation}</p>}
-
+        {/* Nothing to rate when only the badge came back. Hints mean the Hints view. */}
+        {feedback && !nothingBack && (
+          <AnswerFeedback
+            verification={state}
+            mode={hasHints ? "tutor" : "solve"}
+            cardId={data.card_id ?? null}
+            store={feedbackStore}
+          />
+        )}
         {import.meta.env.DEV && typeof data.latency_ms === "number" && (
           <p className={styles.debug}>dev only: {Math.round(data.latency_ms)} ms</p>
         )}

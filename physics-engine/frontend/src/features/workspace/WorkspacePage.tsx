@@ -6,6 +6,7 @@ import { solve } from "../../api/solve.ts";
 import { useNavigate, useSearchParams } from "react-router";
 import type { GradeResponse, ParseResponse, SolveResponse } from "../../api/types.ts";
 import { Button } from "../../design/components/Button.tsx";
+import { ButtonLink } from "../../design/components/ButtonLink.tsx";
 import { isWrong, normalizeAssessment } from "../grade/answer.ts";
 import { GradeSection } from "../grade/GradeSection.tsx";
 import { ResultPanel } from "../result/ResultPanel.tsx";
@@ -196,6 +197,9 @@ export default function WorkspacePage() {
       <header className={styles.header}>
         <div className={styles.account}>
           <ProblemLogLink />
+          <ButtonLink to="/help" variant="ghost" size="sm">
+            Help
+          </ButtonLink>
           {session?.user.email && <span className={styles.accountEmail}>{session.user.email}</span>}
           {isGuest && <span className={styles.accountEmail}>Guest</span>}
           <Button
@@ -263,7 +267,9 @@ export default function WorkspacePage() {
             <ErrorState key={errorId} error={error} onRetry={() => lastRequestRef.current?.()} />
           ))}
         {empty && <EmptyWorkspace mode={mode} />}
-        {mode !== "grade" && result && <ResultPanel key={resultId} data={result} busy={loading} />}
+        {mode !== "grade" && result && (
+          <ResultPanel key={resultId} data={result} busy={loading} feedback />
+        )}
         {mode === "grade" && setup && setupCurrent && (
           <GradeSection
             key={setupId}
