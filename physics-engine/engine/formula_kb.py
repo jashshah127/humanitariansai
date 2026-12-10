@@ -308,8 +308,53 @@ MECH010 = FormulaCard(
     verify_fn=_mech010_verify,
 )
 
+# DEV-split cards, second pass (2026-12-10); see eval/dev_gap_analysis.md. Same rules as
+# the first pass: new output names, equations built in symbols with inputs substituted
+# last (_subs_inputs).
+
+def _mech011_eqs(k):
+    # Fall from rest through h, then stopped over a distance d by the ground. Work-energy
+    # over the WHOLE motion (gravity acts over h + d, the ground only over d):
+    #   F d = m g (h + d)  ->  F = m g (1 + h/d).
+    # F is the (average) force the ground exerts, which INCLUDES supporting the weight.
+    F = S('F_stop')
+    return _subs_inputs(k, ('m', 'g', 'h_fall', 'd_stop'), lambda m, g, h, d: [
+        sp.Eq(F, m * g * (1 + h / d))])
+
+
+def _mech011_verify(knowns, solved):
+    # Independent route through kinematics: impact speed v^2 = 2 g h, constant deceleration
+    # a = v^2 / (2 d) over the stopping distance, and Newton's second law with the weight
+    # still acting during the stop: F - m g = m a.
+    m, g, h, d = knowns['m'], knowns['g'], knowns['h_fall'], knowns['d_stop']
+    v2 = 2 * g * h
+    a = v2 / (2 * d)
+    F_kin = m * (g + a)
+    ok = abs(F_kin - solved['F_stop']) <= 1e-9 * abs(F_kin)
+    return ok, (f"impact speed {math.sqrt(v2):.6g} m/s, deceleration {a:.6g} m/s^2, "
+                f"m(g + a) = {F_kin:.6g} N vs card {solved['F_stop']:.6g} N")
+
+
+MECH011 = FormulaCard(
+    id="MECH-STOPPING-FORCE", name="Average force stopping a falling body over a short distance",
+    topic="Mechanics", subtopic="Work & Energy",
+    applicability="Body of mass m drops FROM REST through height h_fall (to first contact), "
+                  "then is brought to rest over a stopping distance d_stop (knees bending, "
+                  "sand, a crumple zone) by a constant (average) force. F_stop is the force "
+                  "the ground or support exerts on the body during the stop, weight "
+                  "included. Not for a body that arrives with a given speed, or bounces.",
+    required_knowns=['m', 'g', 'h_fall', 'd_stop'],
+    solves_for=['F_stop'],
+    build_equations=_mech011_eqs,
+    output_units={'F_stop': 'N'},
+    pitfalls="Dropping the weight term (m g h/d is the NET decelerating force; the ground "
+             "pushes m g more than that); stopping distance in cm not converted to m.",
+    must_be_positive=['F_stop'],
+    verify_fn=_mech011_verify,
+)
+
 MECHANICS_CARDS = [MECH001, MECH002, MECH003, MECH004, MECH005, MECH006, MECH007, MECH008,
-                   MECH009, MECH010]
+                   MECH009, MECH010, MECH011]
 
 # ---------------------------------------------------------------- E&M
 
@@ -777,8 +822,161 @@ EM015 = FormulaCard(
     verify_fn=_em015_verify,
 )
 
+# DEV-split cards, second pass (2026-12-10); see eval/dev_gap_analysis.md.
+
+def _em016_eqs(k):
+    # Thin ring (toroid) core of relative permeability mu_r, mean radius r, cross-section
+    # A, with an air gap of width g cut across it. Ampere around the mean path, with B the
+    # same in iron and gap (no fringing): N I = B l_iron / (mu0 mu_r) + B g / mu0, where
+    # l_iron = 2 pi r - g. So L = N B A / I = mu0 N^2 A / (l_iron / mu_r + g).
+    # g = 0 gives the plain toroid mu0 mu_r N^2 A / (2 pi r).
+    L = S('L_toroid')
+    return _subs_inputs(k, ('mu_0', 'N_turns', 'A_core', 'r_ring', 'gap_width', 'mu_r'),
+                        lambda mu0, N, A, r, g, mur: [
+                            sp.Eq(L, mu0 * N**2 * A / ((2 * sp.pi * r - g) / mur + g))])
+
+
+def _em016_verify(knowns, solved):
+    # Independent route: magnetic ENERGY in the two regions. Drive I = 1 A; the flux follows
+    # from the series reluctances of iron and gap, B = flux / A is the same in both, and the
+    # energy density is B^2 / (2 mu0 mu_r) in the iron and B^2 / (2 mu0) in the gap. The
+    # total must equal (1/2) L I^2. Also checks the gap is shorter than the ring itself.
+    mu0, N, A, r, g, mur = (knowns['mu_0'], knowns['N_turns'], knowns['A_core'],
+                            knowns['r_ring'], knowns['gap_width'], knowns['mu_r'])
+    I = 1.0
+    l_iron = 2 * math.pi * r - g
+    if not (0 <= g < 2 * math.pi * r) or mur <= 0:
+        return False, f"gap {g:.4g} m must be >= 0 and shorter than the ring {2 * math.pi * r:.4g} m"
+    reluctance = l_iron / (mu0 * mur * A) + g / (mu0 * A)
+    B = N * I / reluctance / A
+    U = B**2 / (2 * mu0 * mur) * A * l_iron + B**2 / (2 * mu0) * A * g
+    L_energy = 2 * U / I**2
+    ok = abs(L_energy - solved['L_toroid']) <= 1e-9 * abs(L_energy)
+    return ok, (f"B = {B:.6g} T at 1 A; energy in iron + gap gives L = 2U/I^2 = "
+                f"{L_energy:.6g} H vs card {solved['L_toroid']:.6g} H")
+
+
+EM016 = FormulaCard(
+    id="EM-IND-TOROID-GAP", name="Self-inductance of a coil on a ring core with an air gap",
+    topic="E&M", subtopic="Induction",
+    applicability="Coil of N_turns wound uniformly on a THIN ring (toroid) core: mean radius "
+                  "r_ring much larger than the core's thickness, cross-section A_core, linear "
+                  "core material of relative permeability mu_r (1 for air), with an air gap "
+                  "of width gap_width (0 for no gap) small compared with the core's "
+                  "thickness, so fringing is ignored. Not for a straight solenoid, a "
+                  "saturating or hysteretic core, or a thick ring.",
+    required_knowns=['mu_0', 'N_turns', 'A_core', 'r_ring', 'gap_width', 'mu_r'],
+    solves_for=['L_toroid'],
+    build_equations=_em016_eqs,
+    output_units={'L_toroid': 'H'},
+    pitfalls="Ignoring the gap: 1 mm of air can carry more reluctance than the whole iron "
+             "path (0.63 m of iron at mu_r = 700 counts like 0.9 mm of air). Using the "
+             "ring's radius as the core's cross-section radius.",
+    must_be_positive=['L_toroid'],
+    verify_fn=_em016_verify,
+)
+
+
+def _em017_eqs(k):
+    # Parallel-plate capacitor charged to V across gap d_i, then DISCONNECTED (charge fixed)
+    # and its plates pulled to d_f. Q = eps0 A V / d_i; the stored energy Q^2 d / (2 eps0 A)
+    # grows linearly with the gap, and the external agent supplies the difference:
+    #   W = Q^2 (d_f - d_i) / (2 eps0 A) = eps0 A V^2 (d_f - d_i) / (2 d_i^2).
+    # Negative when the gap shrinks (the plates' attraction does the work).
+    W = S('W_gap')
+    return _subs_inputs(k, ('epsilon_0', 'A_plate', 'd_gap_initial', 'd_gap_final', 'V_charged'),
+                        lambda e0, A, di, df, V: [
+                            sp.Eq(W, (e0 * A * V / di)**2 * (df - di) / (2 * e0 * A))])
+
+
+def _em017_verify(knowns, solved):
+    # Independent route: FORCE x distance instead of energy. At fixed charge each plate sits
+    # in the other's field sigma / (2 eps0), so the attraction F = Q^2 / (2 eps0 A) does not
+    # depend on the gap; pulling slowly against it over (d_f - d_i) costs F (d_f - d_i).
+    e0, A, di, df, V = (knowns['epsilon_0'], knowns['A_plate'], knowns['d_gap_initial'],
+                        knowns['d_gap_final'], knowns['V_charged'])
+    C0 = e0 * A / di
+    Q = C0 * V
+    sigma = Q / A
+    F = Q * sigma / (2 * e0)
+    W_force = F * (df - di)
+    ok = abs(W_force - solved['W_gap']) <= 1e-9 * max(abs(W_force), 1e-300)
+    return ok, (f"Q = {Q:.6g} C, plate attraction Q*sigma/(2 eps0) = {F:.6g} N, "
+                f"F x (d_f - d_i) = {W_force:.6g} J vs card {solved['W_gap']:.6g} J")
+
+
+EM017 = FormulaCard(
+    id="EM-CAP-ISOLATED-GAP-WORK", name="Work to change the gap of an isolated parallel-plate capacitor",
+    topic="E&M", subtopic="Electrostatics",
+    applicability="Air (vacuum) parallel-plate capacitor of plate area A_plate, charged to "
+                  "V_charged at gap d_gap_initial and then DISCONNECTED from the source, so "
+                  "its charge stays fixed; the gap is changed slowly to d_gap_final. W_gap is "
+                  "the work done by the external agent (negative if the gap shrinks). Edge "
+                  "effects ignored. Not for a capacitor still connected to a battery (fixed V).",
+    required_knowns=['epsilon_0', 'A_plate', 'd_gap_initial', 'd_gap_final', 'V_charged'],
+    solves_for=['W_gap'],
+    build_equations=_em017_eqs,
+    output_units={'W_gap': 'J'},
+    pitfalls="Treating the voltage as fixed (that is the connected case, where the battery "
+             "also does work and the answer changes sign); forgetting the charge is set by "
+             "the INITIAL gap.",
+    must_be_positive=[],   # signed: negative when the gap shrinks
+    verify_fn=_em017_verify,
+)
+
+
+def _em018_eqs(k):
+    # Uniformly charged spherical shell (or conducting sphere), vacuum inside and outside.
+    # The field jumps from 0 to sigma/eps0 across the surface; the charge feels the average,
+    # sigma/(2 eps0), so the outward force per unit area is sigma^2/(2 eps0) (Griffiths
+    # eq. 2.51), whatever the sign of Q.
+    # Written as 2 eps0 p = sigma^2, not p = sigma^2/(2 eps0): the pipeline's residual check
+    # is ABSOLUTE (1e-4), and pressures here reach 1e16 Pa, where one float ulp is ~4 Pa.
+    # Multiplying through by 2 eps0 keeps the checked residual at the scale of sigma^2.
+    # Same solution either way.
+    sig, p = S('sigma_shell'), S('p_shell')
+    return _subs_inputs(k, ('epsilon_0', 'Q_shell', 'R_shell'), lambda e0, Q, R: [
+        sp.Eq(sig, Q / (4 * sp.pi * R**2)),
+        sp.Eq(2 * e0 * p, (Q / (4 * sp.pi * R**2))**2)])
+
+
+def _em018_verify(knowns, solved):
+    # Independent route: virtual work. The shell's energy is U(R) = Q^2 / (8 pi eps0 R); the
+    # outward force on the whole surface is -dU/dR (taken numerically here, a central
+    # difference), spread over 4 pi R^2.
+    e0, Q, R = knowns['epsilon_0'], knowns['Q_shell'], knowns['R_shell']
+
+    def U(r):
+        return Q**2 / (8 * math.pi * e0 * r)
+
+    h = R * 1e-5
+    force = -(U(R + h) - U(R - h)) / (2 * h)
+    p_work = force / (4 * math.pi * R**2)
+    ok = abs(p_work - solved['p_shell']) <= 1e-6 * abs(p_work)
+    return ok, (f"-dU/dR / (4 pi R^2) from U = Q^2/(8 pi eps0 R) gives {p_work:.6g} Pa vs "
+                f"card {solved['p_shell']:.6g} Pa")
+
+
+EM018 = FormulaCard(
+    id="EM-ELEC-SHELL-PRESSURE", name="Electrostatic pressure on a charged spherical shell",
+    topic="E&M", subtopic="Electrostatics",
+    applicability="Charge Q_shell spread UNIFORMLY over a thin spherical shell (or the surface "
+                  "of a conducting sphere) of radius R_shell, vacuum inside and outside. Gives "
+                  "the surface charge density and the outward electric force per unit area on "
+                  "the surface, sigma^2/(2 eps0). Not for a solid (volume-charged) sphere or a "
+                  "shell in a dielectric.",
+    required_knowns=['epsilon_0', 'Q_shell', 'R_shell'],
+    solves_for=['sigma_shell', 'p_shell'],
+    build_equations=_em018_eqs,
+    output_units={'sigma_shell': 'C/m^2', 'p_shell': 'Pa'},
+    pitfalls="Using the full outside field sigma/eps0 instead of the average sigma/(2 eps0) "
+             "(a factor of 2 too big); the force pushes OUTWARD for either sign of charge.",
+    must_be_positive=['p_shell'],
+    verify_fn=_em018_verify,
+)
+
 EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009,
-            EM010, EM011, EM012, EM013, EM014, EM015]
+            EM010, EM011, EM012, EM013, EM014, EM015, EM016, EM017, EM018]
 
 WAVE_CARDS = []
 
@@ -1214,9 +1412,226 @@ WAVE014 = FormulaCard(
     verify_fn=_wave014_verify,
 )
 
+# DEV-split cards, second pass (2026-12-10); see eval/dev_gap_analysis.md.
+# The pipe-LENGTH cards are the existing pipe cards solved the other way. They return
+# L_pipe_open / L_pipe_closed, not `L`, so the existing v, L, n -> f problem (and its
+# open/closed arbitration) never retrieves them, and they never share an output.
+
+def _pipe_forward_f(eqs_fn, v, L, n):
+    # Run an existing pipe card forwards (sympy-solved, not this card's algebra).
+    return float(sp.solve(eqs_fn({'v': v, 'L': L, 'n_harmonic': n}), [S('f')], dict=True)[0][S('f')])
+
+
+def _wave015_eqs(k):
+    # Open pipe (both ends open): f_n = n v / (2L), any n >= 1  ->  L = n v / (2 f).
+    L = S('L_pipe_open')
+    return _subs_inputs(k, ('v_sound', 'f', 'n_harmonic'), lambda v, f, n: [
+        sp.Eq(L, n * v / (2 * f))])
+
+
+def _wave015_verify(knowns, solved):
+    # Independent route: the existing WAVE-PIPE-OPEN equation, run forwards with the solved
+    # length, must give back the stated frequency.
+    v, f, n = knowns['v_sound'], knowns['f'], knowns['n_harmonic']
+    f_back = _pipe_forward_f(_wave007_eqs, v, solved['L_pipe_open'], n)
+    ok = abs(f_back - f) <= 1e-9 * abs(f) and float(n) >= 1 and float(n) == int(n)
+    return ok, (f"WAVE-PIPE-OPEN forwards with L = {solved['L_pipe_open']:.6g} m, n = {n}: "
+                f"f = {f_back:.6g} Hz vs stated {f:.6g} Hz")
+
+
+WAVE015 = FormulaCard(
+    id="WAVE-PIPE-OPEN-LENGTH", name="Length of an open pipe from one of its resonances",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Pipe open at BOTH ends; f is the frequency of its n-th harmonic (n = 1 the "
+                  "fundamental, n = 2 the first overtone, ...); v_sound the speed of sound in "
+                  "the air inside. Gives the pipe's length. End corrections ignored.",
+    required_knowns=['v_sound', 'f', 'n_harmonic'],
+    solves_for=['L_pipe_open'],
+    build_equations=_wave015_eqs,
+    output_units={'L_pipe_open': 'm'},
+    pitfalls="Using the closed-pipe form v/(4f); numbering overtones as harmonics (the "
+             "second overtone of an open pipe is n = 3).",
+    must_be_positive=['L_pipe_open'],
+    verify_fn=_wave015_verify,
+)
+
+
+def _wave016_eqs(k):
+    # Closed pipe (one end closed): f_n = n v / (4L), n odd  ->  L = n v / (4 f).
+    L = S('L_pipe_closed')
+    return _subs_inputs(k, ('v_sound', 'f', 'n_harmonic'), lambda v, f, n: [
+        sp.Eq(L, n * v / (4 * f))])
+
+
+def _wave016_verify(knowns, solved):
+    # Independent route: the existing WAVE-PIPE-CLOSED equation run forwards. An EVEN n is
+    # flagged: a closed pipe has no even harmonics, so the parse misnumbered an overtone.
+    v, f, n = knowns['v_sound'], knowns['f'], knowns['n_harmonic']
+    f_back = _pipe_forward_f(_wave008_eqs, v, solved['L_pipe_closed'], n)
+    odd = float(n) == int(n) and int(n) % 2 == 1
+    ok = abs(f_back - f) <= 1e-9 * abs(f) and odd
+    return ok, (f"WAVE-PIPE-CLOSED forwards with L = {solved['L_pipe_closed']:.6g} m, n = {n}: "
+                f"f = {f_back:.6g} Hz vs stated {f:.6g} Hz"
+                + ("" if odd else "; n is not odd, and a closed pipe has only odd harmonics"))
+
+
+WAVE016 = FormulaCard(
+    id="WAVE-PIPE-CLOSED-LENGTH", name="Length of a closed pipe from one of its resonances",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Pipe closed at ONE end; f is the frequency of its n-th harmonic, n ODD "
+                  "(1 the fundamental, 3 the first overtone, 5 the second overtone); v_sound "
+                  "the speed of sound in the air inside. Gives the pipe's length. End "
+                  "corrections ignored.",
+    required_knowns=['v_sound', 'f', 'n_harmonic'],
+    solves_for=['L_pipe_closed'],
+    build_equations=_wave016_eqs,
+    output_units={'L_pipe_closed': 'm'},
+    pitfalls="Taking the second overtone as n = 3 (it is n = 5: closed pipes skip the even "
+             "harmonics); using the open-pipe form v/(2f).",
+    must_be_positive=['L_pipe_closed'],
+    verify_fn=_wave016_verify,
+)
+
+
+def _doppler_f_observed(f, c, v_o, v_s):
+    # The existing WAVE-DOPPLER equation, sympy-solved, with its own sign convention.
+    kw = {'f_source': f, 'v_sound': c, 'v_observer': v_o, 'v_source': v_s}
+    return float(sp.solve(_wave006_eqs(kw), [S('f_observed')], dict=True)[0][S('f_observed')])
+
+
+def _wave017_eqs(k):
+    # A source passes a STATIONARY listener at constant speed u, still air. Approaching:
+    # f_a = f c/(c - u); receding: f_r = f c/(c + u). Eliminating f:
+    #   u = c (f_a - f_r)/(f_a + f_r),  and  f = 2 f_a f_r/(f_a + f_r)  (no c needed).
+    u, f = S('v_passby'), S('f_source')
+    return _subs_inputs(k, ('f_approach', 'f_recede', 'v_sound'), lambda fa, fr, c: [
+        sp.Eq(u, c * (fa - fr) / (fa + fr)),
+        sp.Eq(f, 2 * fa * fr / (fa + fr))])
+
+
+def _wave017_verify(knowns, solved):
+    # Independent route: put the solved speed and source frequency back through WAVE-DOPPLER
+    # (source moving toward, then away from, a stationary observer); both heard pitches must
+    # come back. A speed at or above the speed of sound is flagged (no Doppler formula).
+    fa, fr, c = knowns['f_approach'], knowns['f_recede'], knowns['v_sound']
+    u, f = solved['v_passby'], solved['f_source']
+    if not abs(u) < c:
+        return False, f"source speed {u:.6g} m/s is not below the speed of sound {c:.6g} m/s"
+    fa_back = _doppler_f_observed(f, c, 0, u)
+    fr_back = _doppler_f_observed(f, c, 0, -u)
+    ok = abs(fa_back - fa) <= 1e-9 * abs(fa) and abs(fr_back - fr) <= 1e-9 * abs(fr)
+    return ok, (f"WAVE-DOPPLER with f = {f:.6g} Hz, u = {u:.6g} m/s: approaching {fa_back:.6g} "
+                f"Hz (stated {fa:.6g}), receding {fr_back:.6g} Hz (stated {fr:.6g})")
+
+
+WAVE017 = FormulaCard(
+    id="WAVE-DOPPLER-PASSBY", name="Source speed from the pitch heard approaching and receding",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="A sound source (train whistle, car horn) moves at constant speed along a "
+                  "straight line past a STATIONARY listener, in still air; f_approach is the "
+                  "pitch heard while it comes straight toward the listener, f_recede while it "
+                  "goes straight away (well before and well after passing). Gives the "
+                  "source's speed and the frequency it emits. Not for a moving listener, "
+                  "wind, or a pitch heard at an angle to the motion.",
+    required_knowns=['f_approach', 'f_recede', 'v_sound'],
+    solves_for=['v_passby', 'f_source'],
+    build_equations=_wave017_eqs,
+    output_units={'v_passby': 'm/s', 'f_source': 'Hz'},
+    pitfalls="Swapping the two pitches (the approaching pitch is the HIGHER one); taking the "
+             "emitted frequency as the plain average of the two (it is their harmonic mean).",
+    must_be_positive=['v_passby', 'f_source'],
+    verify_fn=_wave017_verify,
+)
+
+
+def _wave018_eqs(k):
+    # WAVE-DOPPLER, f_obs = f (c + v_o)/(c - v_s), solved for the source's line-of-sight
+    # velocity: v_s = c - f (c + v_o)/f_obs, POSITIVE toward the observer (same convention).
+    # Written in the knowns only (as WAVE-ECHO-BEAT does), so Abs() wraps no unknown.
+    vs, vs_abs = S('v_source'), S('v_source_abs')
+    return _subs_inputs(k, ('f_source', 'f_observed', 'v_sound', 'v_observer'),
+                        lambda f, fo, c, vo: [
+                            sp.Eq(vs, c - f * (c + vo) / fo),
+                            sp.Eq(vs_abs, sp.Abs(c - f * (c + vo) / fo))])
+
+
+def _wave018_verify(knowns, solved):
+    # Independent route: WAVE-DOPPLER forwards with the solved source velocity must give back
+    # the heard frequency. A source at or above the speed of sound is flagged.
+    f, fo, c, vo = knowns['f_source'], knowns['f_observed'], knowns['v_sound'], knowns['v_observer']
+    vs = solved['v_source']
+    if not abs(vs) < c:
+        return False, f"source speed {vs:.6g} m/s is not below the speed of sound {c:.6g} m/s"
+    fo_back = _doppler_f_observed(f, c, vo, vs)
+    ok = (abs(fo_back - fo) <= 1e-9 * abs(fo)
+          and abs(abs(vs) - solved['v_source_abs']) <= 1e-9 * max(1.0, abs(vs)))
+    return ok, (f"WAVE-DOPPLER with v_source = {vs:.6g} m/s gives {fo_back:.6g} Hz vs heard "
+                f"{fo:.6g} Hz")
+
+
+WAVE018 = FormulaCard(
+    id="WAVE-DOPPLER-SOURCE-SPEED", name="Source velocity along the line of sight from a heard pitch",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Same set-up and sign convention as WAVE-DOPPLER, solved for the SOURCE: "
+                  "the listener hears f_observed from a source emitting f_source; v_observer "
+                  "is the listener's speed along the line of sight, POSITIVE toward the source "
+                  "(0 if standing still). v_source is the source's velocity component ALONG "
+                  "the line of sight, POSITIVE toward the listener (negative = receding); "
+                  "v_source_abs is its size. Still air, speeds below the speed of sound.",
+    required_knowns=['f_source', 'f_observed', 'v_sound', 'v_observer'],
+    solves_for=['v_source', 'v_source_abs'],
+    build_equations=_wave018_eqs,
+    output_units={'v_source': 'm/s', 'v_source_abs': 'm/s'},
+    pitfalls="A LOWER heard pitch means the source is receding (v_source < 0). For a source "
+             "moving at an angle, this is only the component along the line of sight, not "
+             "its full speed.",
+    must_be_positive=[],   # v_source is signed; v_source_abs may be exactly 0 (no shift)
+    verify_fn=_wave018_verify,
+)
+
+
+def _wave019_eqs(k):
+    # Isotropic point source of average power P, no absorption: the power crosses every
+    # sphere around it, so the intensity at r is I = P / (4 pi r^2), and I = u_avg v for a
+    # travelling wave. Hence r = sqrt(P / (4 pi u_avg v)).
+    r = S('r_source')
+    return _subs_inputs(k, ('P_source', 'u_avg', 'v_wave'), lambda P, u, v: [
+        sp.Eq(r, sp.sqrt(P / (4 * sp.pi * u * v)))])
+
+
+def _wave019_verify(knowns, solved):
+    # Independent route: energy bookkeeping in a thin shell. In a time dt the source emits
+    # P dt; that energy fills a shell of radius r and thickness v dt, holding
+    # u_avg x 4 pi r^2 x v dt. The two must agree at the solved radius.
+    P, u, v = knowns['P_source'], knowns['u_avg'], knowns['v_wave']
+    r, dt = solved['r_source'], 1e-3
+    in_shell = u * 4 * math.pi * r**2 * v * dt
+    ok = abs(in_shell - P * dt) <= 1e-9 * abs(P * dt)
+    return ok, (f"energy in a shell of thickness v*dt at r = {r:.6g} m: {in_shell:.6g} J vs "
+                f"emitted P*dt = {P * dt:.6g} J")
+
+
+WAVE019 = FormulaCard(
+    id="WAVE-POINT-SOURCE-DISTANCE", name="Distance from an isotropic source from the energy density",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Point source radiating average power P_source EQUALLY in all directions "
+                  "(spherical waves: sound or electromagnetic), no absorption or reflection; "
+                  "u_avg is the measured AVERAGE energy density at some point and v_wave the "
+                  "wave speed. Gives the distance r_source from the source to that point. "
+                  "Not for a beam, a plane wave, or a source over a reflecting ground.",
+    required_knowns=['P_source', 'u_avg', 'v_wave'],
+    solves_for=['r_source'],
+    build_equations=_wave019_eqs,
+    output_units={'r_source': 'm'},
+    pitfalls="Using the maximum (peak) energy density instead of the average; forgetting the "
+             "4 pi (a sphere, not a unit area).",
+    must_be_positive=['r_source'],
+    verify_fn=_wave019_verify,
+)
+
 WAVE_CARDS = [WAVE001, WAVE002, WAVE003, WAVE004, WAVE005,
               WAVE006, WAVE007, WAVE008, WAVE009, WAVE010, WAVE011,
-              WAVE012, WAVE013, WAVE014]
+              WAVE012, WAVE013, WAVE014, WAVE015, WAVE016, WAVE017, WAVE018, WAVE019]
 
 THERMO_CARDS = []
 
