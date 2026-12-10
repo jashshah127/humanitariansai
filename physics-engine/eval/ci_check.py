@@ -2366,6 +2366,71 @@ def grounding_words_rules():
                   "expressions, battery P017 + P018 Verified when right, Needs review when not")
 
 
+def parser_expression_rules():
+    """A known the model writes as a small expression string ("sqrt(3)/12", "√3/12",
+    "1/8", "2*pi") is read as its number, not made a symbol (which left battery P017 as a
+    formula in mu, badged Needs review). Only numbers, sqrt, pi and one fraction are read;
+    anything with a name stays symbolic, so symbolic input mode is untouched."""
+    import json as _json
+    import math
+    import sympy as sp
+    from parse import parse_problem
+    from physics_mode import PhysicsEngineMode
+
+    def parsed(value, name="x"):
+        reply = _json.dumps({"knowns": {name: {"value": value, "source": ""}},
+                             "unknowns": ["a"], "topic_hint": "Mechanics"})
+        return parse_problem("ci", lambda prompt: reply)
+
+    cases = {}
+    for text, want in (("sqrt(3)/12", math.sqrt(3) / 12), ("√3/12", math.sqrt(3) / 12),
+                       ("1/8", 0.125), ("2*pi", 2 * math.pi), ("-1/8", -0.125),
+                       ("\\frac{\\sqrt{3}}{12}", math.sqrt(3) / 12)):
+        p = parsed(text)
+        got = p["knowns"]["x"]
+        cases[f"{text} read as a number"] = (
+            (isinstance(got, float) and abs(got - want) < 1e-12, "x" in p["symbolic_knowns"],
+             "x" in p["formula_given_as_value"]), (True, False, False))
+    # Names, other functions, powers and code stay symbols under their own name.
+    for text in ("m1", "g*h", "sqrt(m)", "pi*r", "exp(1)", "2**10", "1/0",
+                 "__import__('os').getcwd()"):
+        p = parsed(text)
+        cases[f"{text} stays symbolic"] = (p["knowns"]["x"] == sp.Symbol("x"), True)
+    p = parsed("m1", name="m1")
+    cases["m1 -> Symbol('m1')"] = ((p["knowns"]["m1"] == sp.Symbol("m1"),
+                                    p["symbolic_knowns"] == ["m1"]), (True, True))
+
+    brick = ("A brick is moving upwards on an inclined plane with an angle of 30 degrees to "
+             "the horizontal at an initial velocity of 1.5 m/s, and the coefficient of "
+             "friction is mu = sqrt(3)/12. Determine the time t1 at which the brick reaches "
+             "its highest point.")
+
+    def run(mu):
+        reply = _json.dumps({"knowns": {
+            "v0": {"value": 1.5, "source": "initial velocity of 1.5 m/s"},
+            "theta_deg": {"value": 30, "source": "30 degrees"},
+            "mu": {"value": mu, "source": "mu = sqrt(3)/12"}},
+            "unknowns": ["t_stop"], "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(brick, "s1")
+
+    for mu in ("sqrt(3)/12", "√3/12"):
+        r = run(mu)
+        t = (r.answer or {}).get("t_stop")
+        cases[f"P017 mu = {mu!r} -> verified, t = 0.2449"] = (
+            (r.verification, round(t, 4) if isinstance(t, float) else t), ("verified", 0.2449))
+    # A wrong expression is a number too, and grounding still catches it.
+    r = run("sqrt(3)/10")
+    cases["P017 mu = 'sqrt(3)/10' -> needs review naming mu"] = (
+        (r.verification, "mu" in r.explanation), ("needs_review", True))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: sqrt/√/frac/pi/fraction strings read as numbers; "
+                  "names, functions, powers and code stay symbolic; P017 'sqrt(3)/12' -> "
+                  "t_stop 0.2449 Verified, a wrong expression -> Needs review")
+
+
 def grounding_sign_rules():
     """Battery V004/V005: a minus sign written before a quantity that can't be negative
     ("mass -4 kg", "for -12 s") must not vanish in the parse. Read as 4 / 12, the value is
@@ -2807,6 +2872,7 @@ if __name__ == "__main__":
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)
     check("grounding reads words and expressions", grounding_words_rules)
+    check("parser evaluates written expressions", parser_expression_rules)
     check("grounding keeps written minus signs", grounding_sign_rules)
     check("sign message names the quantity", sign_message_rules)
     check("grounding stays fast on long input", grounding_speed)
