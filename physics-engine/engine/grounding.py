@@ -14,6 +14,15 @@ if the phrase is not in the text, or holds no number at all, every number in the
 used instead. The tolerance is small (REL_TOL) so rounding passes but a power-of-ten error
 does not -- and a power of ten with no unit to justify it is never grounded.
 
+Two things written in words or symbols also count as written numbers, each kept narrow:
+  * a harmonic named in words ("fundamental" -> 1, "third harmonic" -> 3), and ONLY for
+    a harmonic-number variable (HARMONIC_QUANTITIES). Overtone words are not read: the
+    first overtone is the 2nd harmonic on a string or open pipe but the 3rd on a closed
+    pipe, so an overtone stays Needs review rather than risk a wrong match;
+  * a small written expression: a number, a square root, pi, a product of those, and one
+    fraction of them (sqrt(3)/12, √3/12, \\frac{\\sqrt{3}}{12}, 1/8, 2\\sqrt{2}, 2π). It is
+    found by a bounded pattern and worked out by hand, never by eval or sympy.
+
 What is deliberately NOT checked:
   * values the engine supplied itself (injected constants, named objects, word rules such
     as "from rest") and symbolic values -- the caller says which these are, through an
@@ -52,6 +61,10 @@ EXEMPT_ORIGINS = ("constant", "named_object", "symbolic")
 # Temperature DIFFERENCES: a Celsius interval equals a kelvin interval, so a number
 # written in degrees C grounds these without the 273.15 offset.
 INTERVAL_QUANTITIES = {"delta_T"}
+
+# Harmonic NUMBERS, which a problem usually names in words ("fundamental frequency",
+# "third harmonic") rather than as a digit. Only these can be grounded by such words.
+HARMONIC_QUANTITIES = frozenset({"n_harmonic"})
 
 _CELSIUS_OFFSET = 273.15
 _TWO_PI = 2 * math.pi
@@ -123,6 +136,13 @@ _NUMBER_WORDS = {
     "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
 }
 
+# "third harmonic" -> 3. Digit ordinals ("3rd harmonic") need no table: the 3 is already
+# a written number.
+_ORDINALS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6,
+    "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12,
+}
+
 _SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 _MINUS_SIGNS = ("-", "−", "–", "⁻")
 
@@ -148,6 +168,40 @@ _TIMES_TEN = re.compile(r"\s{0,3}(?:[x×X*·⋅]|\\times|\\cdot)\s{0,3}10" + _PO
 _BARE_POW = re.compile(_POW10)          # right after a mantissa of exactly "10"
 _PERCENT = re.compile(r"\s{0,3}(?:%|[Pp]ercent\b|[Pp]er\s?cent\b)")
 
+# A harmonic named in words. "fundamental" is not read when it is plainly about something
+# else ("fundamental charge", "fundamental constants").
+_HARMONIC_WORD = re.compile(
+    r"\b(?:(fundamental)\b(?!\s{1,3}(?:charge|constant|unit|force|law|theorem))"
+    r"|(" + "|".join(_ORDINALS) + r")[\s-]{1,3}harmonic\b)",
+    re.IGNORECASE)
+
+# A small written expression: \frac{TERM}{TERM}, TERM / TERM, or one TERM holding a root
+# or pi (a lone number is already a plain number). A TERM is a number, a square root of a
+# number, pi, or a number times either (2\sqrt{2}, 2π). Every piece is a bounded repeat,
+# nothing repeated contains a repeat, and no two pieces can match the same characters
+# (one optional separator, one place a number can start), so matching stays linear and a
+# lone number fails inside the pattern without any Python work.
+_X_NUM = r"\d{1,6}(?:\.\d{1,6})?(?!\.?\d)(?!,\d{3})"
+_X_SQRT = (r"(?:\\sqrt|(?<![A-Za-z])sqrt|√)\s{0,2}(?:\{\s{0,2}" + _X_NUM + r"\s{0,2}\}"
+           r"|\(\s{0,2}" + _X_NUM + r"\s{0,2}\)|" + _X_NUM + ")")
+_X_PI = r"(?:π|\\pi(?![A-Za-z])|(?<![A-Za-z])pi(?![A-Za-z]))"
+_X_SEP = r"\s{0,2}(?:(?:[*·⋅×]|\\cdot|\\times)\s{0,2})?"
+_X_ROOT_OR_PI_TAIL = r"(?:" + _X_SQRT + r"(?:" + _X_SEP + _X_PI + r")?|" + _X_PI + r")"
+_X_TERM = (r"(?:" + _X_NUM + r"(?:" + _X_SEP + _X_ROOT_OR_PI_TAIL + r")?|"
+           + _X_ROOT_OR_PI_TAIL + r")")
+_X_PART = r"\(?\s{0,2}(" + _X_TERM + r")(?:\s{0,2}\))?"
+_EXPRESSION = re.compile(
+    r"(?=[\d(√π\\sp])(?:"
+    r"\\[dt]?frac\s{0,2}\{\s{0,2}(" + _X_TERM + r")\s{0,2}\}\s{0,2}\{\s{0,2}(" + _X_TERM
+    + r")\s{0,2}\}"
+    # TERM, then "/ TERM" -- or nothing, but only if the TERM has a root or pi (group 4).
+    r"|(?<![\w.^/\\])\(?\s{0,2}((?:" + _X_NUM + r"(?:" + _X_SEP + r"(" + _X_ROOT_OR_PI_TAIL
+    + r"))?|(" + _X_ROOT_OR_PI_TAIL + r")))(?:\s{0,2}\))?"
+    r"(?:\s{0,2}/\s{0,2}" + _X_PART + r"|(?(4)|(?(5)|(?!)))))")
+_X_TOKEN = re.compile(r"\d{1,6}(?:\.\d{1,6})?|sqrt|√|π|pi")
+# An expression that carries on (1/2 × 10^3, √2^3, 1/2/3, 1/8e3) is not one this reads.
+_X_CARRIES_ON = re.compile(r"\s{0,2}(?:\^|\*\*|/)|[eE][+\-−]?\d")
+
 # Units after a number.
 _LEAD = re.compile(r"\s{0,16}(?:-(?=[" + _UNIT_LETTERS + r"°º℃℉]))?")   # "5 kg", "5-kg"
 _TOKEN = re.compile(r"[℃℉]|[°º]\s{0,2}[CF](?![A-Za-z])|[°º]|[" + _UNIT_LETTERS + r"]{1,24}")
@@ -169,8 +223,10 @@ _LATEX_PERCENT = re.compile(r"\\%")
 _LATEX_SPACE = re.compile(r"\\[,;:! ]|[~$]")
 
 # value is the magnitude. signed carries a minus sign written right before the number;
-# only Celsius readings use it (-10 °C is 263.15 K, not 283.15 K).
-_Num = namedtuple("_Num", "start core_end value factors celsius signed")
+# only Celsius readings use it (-10 °C is 263.15 K, not 283.15 K). only, when set, is
+# the set of variable names the reading may ground (harmonic words); None means any.
+_Num = namedtuple("_Num", "start core_end value factors celsius signed only",
+                  defaults=(None,))
 
 
 def _scan_copy(text):
@@ -343,7 +399,11 @@ def extract_numbers(text):
     itself, exponent included, not its unit."""
     if not isinstance(text, str) or not text:
         return []
-    scan = _scan_copy(text)
+    return _numbers_in_scan(_scan_copy(text))
+
+
+def _numbers_in_scan(scan):
+    """extract_numbers on a _scan_copy that has already been made."""
     out, pos = [], 0
     while True:
         m = _NUMBER.search(scan, pos)
@@ -389,6 +449,63 @@ def _minus_before(text, start):
     if start < 1 or text[start - 1] not in _MINUS_SIGNS[:3]:
         return False
     return start < 2 or not text[start - 2].isalnum()
+
+
+def _term_value(term):
+    """Value of one TERM the _EXPRESSION pattern already matched: coefficient, times the
+    square root that follows a root sign, times pi. NaN if it cannot be read."""
+    value, root = 1.0, False
+    for tok in _X_TOKEN.findall(term):
+        if tok in ("sqrt", "√"):
+            root = True
+        elif tok in ("π", "pi"):
+            value *= math.pi
+        else:
+            x = float(tok)
+            value *= math.sqrt(x) if root else x
+            root = False
+    return float("nan") if root else value
+
+
+def _extract_extras(scan):
+    """Readings in a _scan_copy that are not plain numbers: harmonic words (for
+    HARMONIC_QUANTITIES only) and small expressions. Same _Num shape, in text order.
+    The two kinds cannot overlap (an expression holds no letters but sqrt, pi and
+    frac), so the list keeps the non-nested spans _numbers_in relies on."""
+    out = []
+    # Cheap substring tests first: most text has neither, and then neither pattern runs.
+    low = scan.lower()
+    words = "fundamental" in low or "harmonic" in low
+    marks = any(mark in low for mark in ("/", "√", "π", "sqrt", "pi", "frac"))
+    for m in (_HARMONIC_WORD.finditer(scan) if words else ()):
+        n = 1 if m.group(1) else _ORDINALS[m.group(2).lower()]
+        out.append(_Num(m.start(), m.end(), float(n), (1.0,), False, float(n),
+                        HARMONIC_QUANTITIES))
+    for m in (_EXPRESSION.finditer(scan) if marks else ()):
+        if m.group(1) is not None:
+            num, den = m.group(1), m.group(2)
+        else:
+            num, den = m.group(3), m.group(6)
+        end = m.end()
+        if _X_CARRIES_ON.match(scan, end) or _TIMES_TEN.match(scan, end):
+            continue
+        value = _term_value(num)
+        if den is not None:
+            d = _term_value(den)
+            value = value / d if d and math.isfinite(d) else float("nan")
+        if not math.isfinite(value) or value == 0:
+            continue
+        factors, celsius = (1.0,), False
+        if _PERCENT.match(scan, end):
+            factors = (0.01,)
+        else:
+            unit = _unit(scan, end)
+            if unit is not None:
+                factors, celsius = unit[0], unit[1]
+        signed = -value if _minus_before(scan, m.start()) else value
+        out.append(_Num(m.start(), end, value, factors, celsius, signed))
+    out.sort(key=lambda n: n.start)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +569,10 @@ def _numbers_in(numbers, starts, spans):
 # ---------------------------------------------------------------------------
 def _candidates(num, name):
     """The SI magnitudes `num` can stand for, as a value of variable `name`. A Celsius
-    reading converts its SIGNED value (-10 °C -> 263.15 K); an interval uses the size."""
+    reading converts its SIGNED value (-10 °C -> 263.15 K); an interval uses the size.
+    A reading limited to some names (a harmonic word) stands for nothing else."""
+    if num.only is not None and name not in num.only:
+        return ()
     if num.celsius:
         return (num.value,) if name in INTERVAL_QUANTITIES else (num.signed + _CELSIUS_OFFSET,)
     return tuple(num.value * f for f in num.factors)
@@ -500,12 +620,19 @@ def _number(value):
 
 
 def _check_one(name, value, source, numbers, starts, phrases):
+    """numbers and starts are (plain numbers, extras) pairs; see check_grounding."""
     v = _number(value)
     if v is None:
         return {"origin": "model", "status": "not_grounded", "code": "no_matching_number"}
-    pool, basis = numbers, "text"
+    # A reading that cannot stand for this name (a harmonic word for a mass) is left out
+    # here too, so a source phrase holding only such a word still falls back to the text.
+    extras = [n for n in numbers[1] if n.only is None or name in n.only]
+    pool, basis = numbers[0] + extras, "text"
     if phrases is not None:
-        in_phrase = _numbers_in(numbers, starts, phrases.spans(source))
+        spans = phrases.spans(source)
+        in_phrase = (_numbers_in(numbers[0], starts[0], spans)
+                     + [n for n in _numbers_in(numbers[1], starts[1], spans)
+                        if n.only is None or name in n.only])
         if in_phrase:   # a phrase with no number in it falls back to the whole text
             pool, basis = in_phrase, "source"
     if _matches(name, v, pool):
@@ -537,8 +664,13 @@ def check_grounding(problem_text, knowns, sources=None, provenance=None):
     text = problem_text if isinstance(problem_text, str) else ""
     sources = sources if isinstance(sources, dict) else {}
     provenance = provenance if isinstance(provenance, dict) else {}
-    numbers = extract_numbers(text)
-    starts = [n.start for n in numbers]
+    # Plain numbers and the extras (harmonic words, expressions) are kept as two lists:
+    # an expression overlaps the plain numbers inside it, and _numbers_in needs spans
+    # that do not nest. Both stay in the pool, so "1/8" still grounds 1 and 8 too.
+    scan = _scan_copy(text) if text else ""
+    plain, extras = _numbers_in_scan(scan), _extract_extras(scan)
+    numbers = (plain, extras)
+    starts = ([n.start for n in plain], [n.start for n in extras])
     phrases = _Phrases(text) if any(isinstance(s, str) and s.strip()
                                     for s in sources.values()) else None
     out = {}
