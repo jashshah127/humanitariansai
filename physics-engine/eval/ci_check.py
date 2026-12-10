@@ -1581,6 +1581,31 @@ def book_checked_mech_wave_cards():
                   "missing inputs decline; nearest cards route as before")
 
 
+def odd_angle_rules():
+    """Angles like 13 and 37 degrees solve, fast. Exact sin(37*pi/180) used to stall the
+    solver, so MECH-KIN-PROJ and MECH-DYN-INCLINE returned no answer at those angles."""
+    import math
+    import time
+    from pipeline import solve_physics_problem
+    t0 = time.time()
+    # Projectile at 37 degrees (the 3-4-5 angle): range = v0^2 sin(2 theta) / g.
+    r = solve_physics_problem("ci", "", {"v0": 20.0, "theta_deg": 37, "g": 9.8}, ["range_"])
+    want = 20.0 ** 2 * math.sin(math.radians(74)) / 9.8
+    if r["final_answer"] is None or abs(r["final_answer"]["range_"] - want) > 1e-9 * want:
+        return False, f"projectile at 37 deg: expected {want:.6g} m, got {r['final_answer']}"
+    # OpenStax University Physics Vol. 1, Example 6.14 (snowboarder): 13 degrees, mu_k = 0.20,
+    # printed a = g(sin 13 - 0.20 cos 13) = 0.29 m/s^2.
+    r = solve_physics_problem("ci", "", {"theta_deg": 13, "mu": 0.20, "g": 9.8, "d": 4.0}, ["a"])
+    if r["final_answer"] is None or abs(r["final_answer"]["a"] - 0.29) > 0.005:
+        return False, f"incline at 13 deg (OpenStax 6.14, 0.29 m/s^2): got {r['final_answer']}"
+    if r["verify"]["status"] != "verified":
+        return False, "incline at 13 deg answered but not verified"
+    took = time.time() - t0
+    if took > 5:
+        return False, f"odd angles took {took:.1f} s"
+    return True, f"37 deg projectile and 13 deg incline (OpenStax 6.14) solve in {took:.2f} s"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -2132,6 +2157,7 @@ if __name__ == "__main__":
     check("book-checked cards", book_checked_cards)
     check("book-checked E&M cards", book_checked_em_cards)
     check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)
+    check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)

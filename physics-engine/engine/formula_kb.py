@@ -16,6 +16,20 @@ from models import FormulaCard
 S = sp.Symbol  # shorthand
 
 
+def _sin_cos_deg(theta_deg):
+    """sin and cos of an angle in degrees, safe for the solver.
+
+    A numeric angle gets float sin/cos. Exact values like sin(37*pi/180) send sympy's solver
+    into algebraic-number factoring that does not finish (measured: MECH-KIN-PROJ and
+    MECH-DYN-INCLINE returned no answer at 13 and 37 degrees, while 30 and 45 worked).
+    A symbolic angle stays exact, so the general formula is unchanged."""
+    th = theta_deg
+    if isinstance(th, (int, float)) or (isinstance(th, sp.Basic) and th.is_number):
+        rad = math.radians(float(th))
+        return sp.Float(math.sin(rad)), sp.Float(math.cos(rad))
+    return sp.sin(sp.rad(th)), sp.cos(sp.rad(th))
+
+
 def _residual_ok(eqs, subs, tol=1e-6):
     for eq in eqs:
         val = (eq.lhs - eq.rhs).subs(subs)
@@ -55,8 +69,8 @@ MECH001 = FormulaCard(
 
 def _mech002_eqs(k):
     v0, g = k['v0'], k['g']
-    theta = sp.rad(k['theta_deg'])
-    vx0, vy0 = v0 * sp.cos(theta), v0 * sp.sin(theta)
+    sin_t, cos_t = _sin_cos_deg(k['theta_deg'])
+    vx0, vy0 = v0 * cos_t, v0 * sin_t
     t_flight, h_max, rng = S('t_flight'), S('h_max'), S('range_')
     return [sp.Eq(t_flight, 2 * vy0 / g), sp.Eq(h_max, vy0**2 / (2 * g)), sp.Eq(rng, vx0 * t_flight)]
 
@@ -100,10 +114,10 @@ MECH003 = FormulaCard(
 
 
 def _mech004_eqs(k):
-    theta = sp.rad(k['theta_deg'])
+    sin_t, cos_t = _sin_cos_deg(k['theta_deg'])
     mu, g, d = k['mu'], k['g'], k['d']
     a, v = S('a'), S('v')
-    return [sp.Eq(a, g * (sp.sin(theta) - mu * sp.cos(theta))), sp.Eq(v, sp.sqrt(2 * a * d))]
+    return [sp.Eq(a, g * (sin_t - mu * cos_t)), sp.Eq(v, sp.sqrt(2 * a * d))]
 
 
 MECH004 = FormulaCard(
@@ -242,12 +256,7 @@ def _mech010_eqs(k):
     # A numeric angle gets float sin/cos. Exact sin(13*pi/180) sends sympy's solver into
     # algebraic-number factoring that runs for minutes (measured: MECH-DYN-INCLINE hangs
     # on theta = 13, OpenStax Example 6.14's angle). A symbolic angle stays exact.
-    th = k['theta_deg']
-    if isinstance(th, (int, float)) or (isinstance(th, sp.Basic) and th.is_number):
-        rad = math.radians(float(th))
-        sin_t, cos_t = sp.Float(math.sin(rad)), sp.Float(math.cos(rad))
-    else:
-        sin_t, cos_t = sp.sin(sp.rad(th)), sp.cos(sp.rad(th))
+    sin_t, cos_t = _sin_cos_deg(k['theta_deg'])
     v0, mu, g = k['v0'], k['mu'], k['g']
     a_up, t_stop, d_up = S('a_up'), S('t_stop'), S('d_up')
     return [sp.Eq(a_up, g * (sin_t + mu * cos_t)),
