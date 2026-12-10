@@ -2017,6 +2017,114 @@ def dev_split_cards_2():
                   "caps, image, spring, kinematics and pipe-f problems route as before")
 
 
+def dev_split_cards_3():
+    """Third pass of DEV-split cards (eval/dev_gap_analysis.md "best next card"), same rules
+    as dev_split_cards_2(): the DEV answer (hand-made parse, cited by id; no problem text
+    stored here), hand computations with other numbers, verified, missing inputs decline,
+    inputs outside the physics flagged, and the nearest cards (RC, capacitor, Ohm, line,
+    shell) route exactly as before without retrieving the new card."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    eps0 = CONSTANTS["epsilon_0"]
+    new_ids = {"EM-CAP-LEAKY-MEDIUM"}
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def flagged(card_id, knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"] is None or r["verify"]["status"] == "verified":
+            return f"{label}: not flagged: {r['final_answer']}"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label, rel=1e-9):
+        r = run(knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, rel, label)
+
+    leaky = "EM-CAP-LEAKY-MEDIUM"
+    problems = [
+        # ---- EM-CAP-LEAKY-MEDIUM. DEV ClassicalElectromagnetism-58: conductivity 1e-4 S/m,
+        # dielectric constant 80, 1e5 ohm between the conductors -> 7.08e-11 F (CODATA eps0
+        # gives 7.0834e-11, inside 2%).
+        solved(leaky, {"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": 1e-4, "R_leak": 1e5},
+               ["C_leak"], {"C_leak": 7.08e-11}, 2e-2, "DEV CE-58"),
+        # Hand (C = eps_r eps0/(sigma R), tau = eps_r eps0/sigma), eps0 taken as 8.85e-12:
+        # eps_r 81, sigma 5e-3 S/m, R 200 ohm -> 81 x 8.85e-12 / 1 = 7.1685e-10 F and
+        # 7.1685e-10 / 5e-3 = 1.4337e-7 s; eps_r 2, sigma 1e-6, R 1e6 -> 1.77e-11 F, 1.77e-5 s.
+        solved(leaky, {"epsilon_0": 8.85e-12, "epsilon_r": 81, "sigma_cond": 5e-3,
+                       "R_leak": 200.0}, ["C_leak", "tau_relax"],
+               {"C_leak": 7.1685e-10, "tau_relax": 1.4337e-7}, 1e-9, "hand water-like"),
+        solved(leaky, {"epsilon_0": 8.85e-12, "epsilon_r": 2.0, "sigma_cond": 1e-6,
+                       "R_leak": 1e6}, ["C_leak", "tau_relax"],
+               {"C_leak": 1.77e-11, "tau_relax": 1.77e-5}, 1e-9, "hand oil-like"),
+        # The relaxation time needs no resistance: partial closure answers it alone.
+        solved(leaky, {"epsilon_0": 8.85e-12, "epsilon_r": 2.0, "sigma_cond": 1e-6},
+               ["tau_relax"], {"tau_relax": 1.77e-5}, 1e-9, "relaxation time without R"),
+        declines({"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": 1e-4}, ["C_leak"],
+                 "capacitance without the resistance"),
+        declines({"epsilon_0": eps0, "epsilon_r": 80, "R_leak": 1e5}, ["C_leak"],
+                 "capacitance without the conductivity"),
+        declines({"epsilon_0": eps0, "sigma_cond": 1e-4, "R_leak": 1e5}, ["C_leak"],
+                 "capacitance without the dielectric constant"),
+        # The RC card's names (R, C) do not reach the new card.
+        declines({"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": 1e-4, "R": 1e5}, ["C_leak"],
+                 "capacitance given `R`, not R_leak"),
+        flagged(leaky, {"epsilon_0": eps0, "epsilon_r": 0.5, "sigma_cond": 1e-4, "R_leak": 1e5},
+                ["C_leak"], "dielectric constant below 1"),
+        flagged(leaky, {"epsilon_0": eps0, "epsilon_r": 80, "sigma_cond": -1e-4, "R_leak": 1e5},
+                ["C_leak"], "negative conductivity"),
+        # ---- No stealing: the nearest cards' problems route exactly as before and never
+        # even retrieve the new card.
+        unchanged("EM-CIRC-RC-CHARGE-1TAU", {"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"],
+                  {"tau": 0.2}, "RC charging"),
+        unchanged("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 4, "C_each": 1e-6, "V": 200},
+                  ["C_eq", "U_cap"], {"C_eq": 4e-6, "U_cap": 0.08}, "parallel caps"),
+        unchanged("EM-CAP-PARALLEL-THREE", {"C1": 1.0e-6, "C2": 5.0e-6, "C3": 8.0e-6, "V": 10.0},
+                  ["C_eq"], {"C_eq": 14.0e-6}, "three parallel caps"),
+        unchanged("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.85e-12, "A_plate": 0.01,
+                                               "d_gap_initial": 1e-3, "d_gap_final": 3e-3,
+                                               "V_charged": 100.0}, ["W_gap"],
+                  {"W_gap": 8.85e-7}, "isolated gap work"),
+        unchanged("EM-CIRC-OHM-DC", {"V": 9.0, "I": 3.0e-3}, ["R_dc"], {"R_dc": 3000.0}, "DC Ohm"),
+        unchanged("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0,
+                                        "t_pulse": 1e-6}, ["C_per_m"], {"C_per_m": 1e-10},
+                  "line capacitance per metre"),
+        unchanged("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": 1e-6, "R_shell": 0.1},
+                  ["sigma_shell"], {"sigma_shell": 7.957747e-6}, "shell charge density",
+                  rel=1e-6),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    return True, ("EM-CAP-LEAKY-MEDIUM matches DEV CE-58 and hand-computed values; tau_relax "
+                  "answered without R; missing inputs decline; eps_r < 1 and negative "
+                  "conductivity flagged; RC, parallel caps, gap work, Ohm, line and shell "
+                  "problems route as before")
+
+
 def odd_angle_rules():
     """Angles like 13 and 37 degrees solve, fast. Exact sin(37*pi/180) used to stall the
     solver, so MECH-KIN-PROJ and MECH-DYN-INCLINE returned no answer at those angles."""
@@ -2867,6 +2975,7 @@ if __name__ == "__main__":
     check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)
     check("DEV-split cards", dev_split_cards)
     check("DEV-split cards, second pass", dev_split_cards_2)
+    check("DEV-split cards, third pass", dev_split_cards_3)
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
