@@ -28,6 +28,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -198,6 +199,14 @@ def run(ids, model, out_path, cache_path):
                 else:
                     verdict, detail = compare(vals, truth, row["answer_type"],
                                               unit=row.get("unit"))
+                    # The prompt asks for SI, and the SI angle is the radian, but the
+                    # harness keeps degree answers in degrees (the engine reports
+                    # degrees). For a degree answer, a radian reply is read both ways.
+                    if verdict != Verdict.MATCH and "circ" in str(row.get("unit")):
+                        v2, d2 = compare([math.degrees(v) for v in vals], truth,
+                                         row["answer_type"], unit=row.get("unit"))
+                        if v2 == Verdict.MATCH:
+                            verdict, detail = v2, d2 + " [reply read as radians]"
             outcome = {Verdict.MATCH: "match", Verdict.MISMATCH: "mismatch"}.get(
                 verdict, "answered_not_compared")
             rows.append(dict(problem_id=pid, kind=kind, outcome=outcome, detail=detail,

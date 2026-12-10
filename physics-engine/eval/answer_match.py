@@ -154,6 +154,14 @@ _UNIT_TO_SI = {
     "rad/s": ("rad/s", 1.0), "rad/s^2": ("rad/s^2", 1.0), "kgm^2": ("kg*m^2", 1.0),
     "%": ("dimensionless", 1e-2),
     "deg": ("deg", 1.0),   # degrees stay degrees; no engine output is an angle in radians today
+    # Added 2026-12-10: units the DEV split uses that were compared as-is (a correct
+    # 4.0e-11 F scored wrong against "40 pF/m", 3.95e-5 H against "39.5 \\mu H").
+    "H": ("H", 1.0), "mH": ("H", 1e-3), "\\muH": ("H", 1e-6), "μH": ("H", 1e-6),
+    "nH": ("H", 1e-9), "nF": ("F", 1e-9), "μF": ("F", 1e-6), "μC": ("C", 1e-6),
+    "k\\Omega": ("ohm", 1e3), "kΩ": ("ohm", 1e3), "M\\Omega": ("ohm", 1e6), "MΩ": ("ohm", 1e6),
+    "\\muT": ("T", 1e-6), "μT": ("T", 1e-6),
+    "F/m": ("F/m", 1.0), "pF/m": ("F/m", 1e-12), "H/m": ("H/m", 1.0),
+    "Pa": ("Pa", 1.0), "kPa": ("Pa", 1e3),
 }
 
 

@@ -2211,6 +2211,21 @@ def gemini_retry_waits():
     return True, "per-day quota stops at once; per-minute waits retryDelay (capped 90 s); others back off"
 
 
+def benchmark_dev_units():
+    """Units the DEV split uses must convert, or a correct SI answer scores wrong."""
+    from answer_match import compare, Verdict
+    cases = [([4.0e-11, 4e-7], "\\boxed{40, 4 \\times 10^{-7}}", "\\text{pF/m}, \\text{H/m}", Verdict.MATCH),
+             ([3.94784e-5], "\\boxed{39.5}", "\\mu \\mathrm{H}", Verdict.MATCH),
+             ([1000.0], "\\boxed{1}", "\\mathrm{k}\\Omega", Verdict.MATCH),
+             ([5.0], "\\boxed{1}", "\\mathrm{k}\\Omega", Verdict.MISMATCH),
+             ([2.5e-3], "\\boxed{2.5}", "\\mathrm{mH}", Verdict.MATCH)]
+    for vals, truth, unit, want in cases:
+        got, detail = compare(vals, truth, "NV", unit=unit)
+        if got != want:
+            return False, f"{vals} vs {truth} in {unit}: {got} ({detail})"
+    return True, "pF/m, H/m, muH, kOhm, mH convert to SI; a wrong value still mismatches"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -3302,6 +3317,7 @@ if __name__ == "__main__":
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
     check("benchmark scoring units", benchmark_scoring_rules)
+    check("benchmark reads DEV units", benchmark_dev_units)
     check("symbolic answer comparison", symbolic_scoring_rules)
     check("glossary covers every card variable", glossary_covers_cards)
     check("identity scoping enforced", identity_scoping_enforced)
