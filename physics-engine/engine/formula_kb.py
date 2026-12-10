@@ -976,8 +976,71 @@ EM018 = FormulaCard(
     verify_fn=_em018_verify,
 )
 
+# DEV-split card, third pass (CE-58 in eval/dev_gap_analysis.md).
+
+def _em019_eqs(k):
+    # Two conductors embedded in a uniform medium of permittivity eps_r eps0 and
+    # conductivity sigma. Gauss's law gives the flux of E out of the conductor holding Q as
+    # Q/eps, so the leakage current is I = sigma Q/eps; V = I R, and C = Q/V = eps/(sigma R)
+    # for ANY shape, because R and C share the same field pattern. R C = eps/sigma is the
+    # medium's charge-relaxation time and needs no resistance: partial closure answers
+    # tau_relax alone and still declines C_leak without R_leak.
+    C, tau = S('C_leak'), S('tau_relax')
+    return _subs_inputs(k, ('epsilon_0', 'epsilon_r', 'sigma_cond', 'R_leak'),
+                        lambda e0, er, sig, R: [
+                            sp.Eq(C, e0 * er / (sig * R)), sp.Eq(tau, e0 * er / sig)])
+
+
+def _em019_verify(knowns, solved):
+    # Independent route: a concrete geometry. Concentric spheres a < b in the medium have
+    # R = (1/a - 1/b)/(4 pi sigma) and C = 4 pi eps/(1/a - 1/b). Choose a, b so their R is
+    # the given R_leak (b = 2a, a = 1/(8 pi sigma R)), then compute C from the CAPACITOR
+    # formula, and the relaxation time as R x C of a parallel-plate cell (1 m^2, 1 m).
+    # A dielectric constant below 1 is outside the physics (no passive medium has it).
+    e0, er, sig = knowns['epsilon_0'], knowns['epsilon_r'], knowns['sigma_cond']
+    eps = e0 * er
+    ok = er >= 1 and sig > 0
+    msg = f"epsilon_r = {er:.6g}{'' if er >= 1 else ' < 1: not a physical dielectric'}"
+    if sig > 0:
+        A, d = 1.0, 1.0
+        tau_plates = (d / (sig * A)) * (eps * A / d)
+        msg += f"; parallel-plate cell R x C = {tau_plates:.6g} s"
+        if 'tau_relax' in solved:
+            ok = ok and abs(tau_plates - solved['tau_relax']) <= 1e-9 * abs(tau_plates)
+            msg += f" vs card {solved['tau_relax']:.6g} s"
+        if 'C_leak' in solved and knowns.get('R_leak', 0) > 0:
+            a = 1 / (8 * math.pi * sig * knowns['R_leak'])
+            b = 2 * a
+            c_spheres = 4 * math.pi * eps / (1 / a - 1 / b)
+            ok = ok and abs(c_spheres - solved['C_leak']) <= 1e-9 * abs(c_spheres)
+            msg += (f"; concentric spheres a = {a:.4g} m, b = 2a with that R give "
+                    f"C = {c_spheres:.6g} F vs card {solved['C_leak']:.6g} F")
+    return ok, msg
+
+
+EM019 = FormulaCard(
+    id="EM-CAP-LEAKY-MEDIUM", name="Capacitance from resistance through a leaky dielectric",
+    topic="E&M", subtopic="Electrostatics",
+    applicability="Two conductors embedded in ONE uniform, linear, ohmic medium of dielectric "
+                  "constant epsilon_r and conductivity sigma_cond that fills all the space "
+                  "the field reaches; R_leak is the resistance between them through that "
+                  "medium. Then C_leak = epsilon_r eps0 / (sigma_cond R_leak) for any shape, "
+                  "and R C = eps/sigma is the medium's charge-relaxation time tau_relax. Not "
+                  "for layered or partly filled media, or a capacitor with a separate "
+                  "resistor in a circuit (that is the RC card).",
+    required_knowns=['epsilon_0', 'epsilon_r', 'sigma_cond', 'R_leak'],
+    solves_for=['C_leak', 'tau_relax'],
+    build_equations=_em019_eqs,
+    output_units={'C_leak': 'F', 'tau_relax': 's'},
+    pitfalls="Using resistivity for conductivity (rho = 1/sigma); dropping eps0 when the "
+             "medium is given as 'epsilon = 80 eps0' (epsilon_r is the 80).",
+    must_be_positive=['C_leak', 'tau_relax'],
+    verify_fn=_em019_verify,
+)
+
 EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009,
-            EM010, EM011, EM012, EM013, EM014, EM015, EM016, EM017, EM018]
+            EM010, EM011, EM012, EM013, EM014, EM015, EM016, EM017, EM018,
+            EM019]
 
 WAVE_CARDS = []
 

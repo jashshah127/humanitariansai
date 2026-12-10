@@ -385,6 +385,24 @@ GLOSSARY = {
                           "ISOLATED (disconnected) capacitor (ASKED FOR; negative if it shrinks)",
                      unit="J", aliases=["work_to_widen_gap", "work_to_separate_plates"]),
 
+    # Leaky dielectric between two conductors (EM-CAP-LEAKY-MEDIUM). New names: C is the
+    # RC card's capacitance INPUT, R is radius-or-resistance, sigma_shell is a charge density.
+    "epsilon_r": dict(desc="dielectric constant (RELATIVE permittivity) of a medium; for "
+                           "'epsilon = 80 epsilon_0' report 80", unit="dimensionless",
+                      aliases=["dielectric_constant", "relative_permittivity"]),
+    "sigma_cond": dict(desc="electrical CONDUCTIVITY of a medium (not resistivity, not a "
+                            "charge density)", unit="1/(ohm*m)",
+                       aliases=["conductivity", "electrical_conductivity"]),
+    "R_leak":   dict(desc="resistance between two conductors THROUGH the medium they are "
+                          "embedded in", unit="ohm",
+                     aliases=["leakage_resistance", "resistance_between_conductors"]),
+    "C_leak":   dict(desc="capacitance between two conductors embedded in a leaky (conducting) "
+                          "dielectric (ASKED FOR)", unit="F",
+                     aliases=["capacitance_between_conductors"]),
+    "tau_relax": dict(desc="charge-relaxation time eps/sigma of a conducting dielectric "
+                           "(ASKED FOR)", unit="s",
+                      aliases=["relaxation_time", "charge_relaxation_time"]),
+
     # --- circuits
     "R1":       dict(desc="first resistance", unit="ohm", aliases=["resistance1", "R_1"]),
     "R2":       dict(desc="second resistance", unit="ohm", aliases=["resistance2", "R_2"]),
