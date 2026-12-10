@@ -75,20 +75,30 @@ direction, the check fails until you update the constant and this file.
 ## Alternative parses (`--alt`, not counted)
 
 Other parses a model could reasonably produce. They show where a slightly different but
-reasonable parse changes the result.
+reasonable parse changes the result. "Before" is the build before the naming rules
+(3f54826); "after" is with them. 9 of 10 pass now (was 4 of 10).
 
-| alt | what changes | result | what would fix it |
-|---|---|---|---|
-| P002.alt1 | reports the stated `g = 9.8` | pass | - |
-| P006.alt1 | adds `v2 = 0` for "stationary" | needs_review: "could not place v2" | `v2` isn't in the glossary. Add it as a glossary name, accepted when it is 0, because the inelastic card assumes the second cart is at rest. |
-| P008.alt1 | gives Earth's M and Re itself | pass (the engine replaces them with its table values) | - |
-| P012.alt1 | source voltage as `V0` | pass (V0 -> V rename) | - |
-| P015.alt1 | adds `theta_deg = 90`, quoting "perpendicular" | same P015 downgrade | same fix as P015 |
-| P017.alt1 | unknown named `t1`, as the problem writes it | unverified: naming mismatch | `t1` isn't a glossary name. A bare `t1` alias is risky, so tell the prompt to use the glossary name for "time to the highest point", or map `t1` to `t_stop` only when the incline-up knowns are present. |
-| P018.alt1 | leaves out `n_harmonic` ("fundamental" not turned into 1) | unverified: no card closes (string card is missing `n_harmonic`) | Make "fundamental" a named object that supplies `n_harmonic = 1`, the way "perpendicular" supplies 90. |
-| P018.alt2 | asks for `v_wave` instead of `v` | unverified: no card makes `v_wave` | Let WAVE-STRING-FIXED answer `v_wave`, or map `v_wave` to `v` when `L_string` is given. |
-| P020.alt1 | uses the problem's own letters `R`, `V`, `Q` | unverified: no card | The sphere card only accepts `R_sphere`, `V_surface` and `Q_sphere`. Map `Q` with `R` and `V` to the sphere card, or make the prompt's glossary entry clearer. |
-| P023.alt1 | asks for `R`, as the problem writes it | unverified: no card makes `R` | Map an asked `R` to `R_dc` when `V` and `I` are given and there is no `C`, like the existing V0 -> V rule. |
+| alt | what changes | before | after | rule |
+|---|---|---|---|---|
+| P002.alt1 | reports the stated `g = 9.8` | pass | pass | - |
+| P006.alt1 | adds `v2 = 0` for "stationary" | needs_review: "could not place v2" | pass | `v2` equal to 0 with `m1`, `m2`, `v1` given is dropped (reported in `normalization.dropped`): the inelastic card already assumes the second cart is at rest. Any other `v2` stays unrecognized and keeps Needs review. |
+| P008.alt1 | gives Earth's M and Re itself | pass (engine replaces them with its table values) | pass | - |
+| P012.alt1 | source voltage as `V0` | pass (V0 -> V rename) | pass | - |
+| P015.alt1 | adds `theta_deg = 90`, quoting "perpendicular" | pass (after the P015 fix) | pass | - |
+| P017.alt1 | unknown named `t1`, as the problem writes it | unverified: naming mismatch | **unchanged** | Not fixed, on purpose. `normalize_parse()` never sees the text, and `theta_deg`, `v0`, `mu` alone also fit "time to return to the start" (up and back down) or a block sliding DOWN until it stops; mapping `t1` to `t_stop` there would give a verified wrong answer. Fix it in the prompt (use `t_stop` for "time to the highest point"), or in `parse.py` with the text in hand. |
+| P018.alt1 | leaves out `n_harmonic` ("fundamental" not turned into 1) | unverified: string card missing `n_harmonic` | pass | Named object "fundamental" -> `n_harmonic = 1`. Fills only a MISSING `n_harmonic` (never replaces a parsed one), and is not found when the text also names a harmonic, overtone or mode, or says "fundamental charge/constant/unit/force/law/theorem/particle". |
+| P018.alt2 | asks for `v_wave` instead of `v` | unverified: no card makes `v_wave` | pass | Asked `v_wave` -> `v` when `L_string` is given and `v` is not already asked (`v_wave` is only ever an input; `L_string` is on string cards only). |
+| P020.alt1 | uses the problem's own letters `R`, `V`, `Q` | unverified: no card | pass | Asked `Q` -> `Q_sphere`, `R` -> `R_sphere`, `V` -> `V_surface` only when `R` and `V` are the ONLY given quantities (constants aside), were written as `R` (or radius) and `V` (not V0, voltage or resistance), and `R` is not the gas constant 8.314. |
+| P023.alt1 | asks for `R`, as the problem writes it | unverified: no card makes `R` | pass | Asked `R` -> `R_dc` only when `V` and `I` are the ONLY given quantities (no C, R1..R3, L or f) and the asked name was not "radius". |
+
+Every rule fires only on a name no card could use before (an asked `Q`, `R` or `v_wave`
+has no card; `v2` was unplaceable; `n_harmonic` was missing), so no parse that routed
+before routes differently. CI `alternative parses reach the card` replays the five fixed
+alternatives and checks the counter-cases: a Gauss sphere with `R` radius and `Q` charge
+still goes to EM-ELEC-GAUSS-SPHERE; thermo problems with `V` volume and `Q_heat` keep their
+cards; R1..R3, C, V0, "resistance" and `R = 8.314` block the renames; "third harmonic"
+keeps `n_harmonic = 3`; no "fundamental" means no fill; a moving `v2` stays unplaced; `t1`
+is not guessed.
 
 ## Compared with the live run of 2026-12-09
 
