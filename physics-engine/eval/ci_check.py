@@ -1581,6 +1581,147 @@ def book_checked_mech_wave_cards():
                   "missing inputs decline; nearest cards route as before")
 
 
+def dev_split_cards():
+    """Cards built from the DEV-split gap analysis (eval/dev_gap_analysis.md). Each one is
+    checked against the dataset answer of the DEV problem it was built for (hand-made parse,
+    cited by id; the problem text is never stored here) AND against an independent hand
+    computation, verified, declining when an input is missing, and leaving the nearest
+    existing card's problem routed exactly as before."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    mu0 = CONSTANTS["mu_0"]
+    new_ids = {"WAVE-STRING-TENSION", "WAVE-TUBE-ENERGY", "SHM-Q-ENERGY-DECAY",
+               "EM-TLINE-LOSSLESS", "EM-IND-SOLENOID"}
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, 1e-9, label)
+
+    tension = {"L_string": 1.0, "f": 50.0, "mu_linear": 0.015, "g": 9.8}
+    tube = {"I_wave": 9.0e-3, "v_wave": 300.0, "f": 300.0, "d_tube": 0.14}
+    problems = [
+        # ---- WAVE-STRING-TENSION. Dataset answers, 2% (they print 2-3 figures).
+        # DEV ClassicalMechanics-1684 / -2223 / -2255: tuning-fork string to a pulley, n = 2,
+        # 1, 3 loops -> hanging mass 3.8, 15.3, 1.7 kg.
+        solved("WAVE-STRING-TENSION", {**tension, "n_harmonic": 2}, ["m_hang"], {"m_hang": 3.8},
+               2e-2, "DEV CM-1684"),
+        solved("WAVE-STRING-TENSION", {**tension, "n_harmonic": 1}, ["m_hang"], {"m_hang": 15.3},
+               2e-2, "DEV CM-2223"),
+        solved("WAVE-STRING-TENSION", {**tension, "n_harmonic": 3}, ["m_hang"], {"m_hang": 1.7},
+               2e-2, "DEV CM-2255"),
+        # DEV ClassicalMechanics-1670: violin string, resonances 880 and 1320 Hz are harmonics
+        # 2 and 3 (the parse must infer n) -> tension 50.3 N. No g given: partial closure.
+        solved("WAVE-STRING-TENSION", {"L_string": 0.316, "n_harmonic": 2, "f": 880.0,
+                                       "mu_linear": 0.65e-3}, ["T_string"], {"T_string": 50.3},
+               2e-2, "DEV CM-1670"),
+        # Hand-computed (T = mu (2 L f / n)^2, v = sqrt(T/mu)): L = 0.65 m, n = 1, 110 Hz,
+        # mu = 5.0 g/m -> v = 143 m/s, T = 102.245 N, hanging mass 102.245/9.8 = 10.4332 kg.
+        solved("WAVE-STRING-TENSION", {"L_string": 0.65, "n_harmonic": 1, "f": 110.0,
+                                       "mu_linear": 5.0e-3, "g": 9.8},
+               ["T_string", "m_hang"], {"T_string": 102.245, "m_hang": 10.433163},
+               1e-6, "hand string"),
+        declines({"L_string": 1.0, "n_harmonic": 2, "f": 50.0}, ["T_string"], "tension without mu"),
+        declines({"L_string": 1.0, "n_harmonic": 2, "f": 50.0, "mu_linear": 0.015}, ["m_hang"],
+                 "hanging mass without g"),
+        # ---- WAVE-TUBE-ENERGY. DEV CM-1624: average and maximum energy density 3.0e-5 and
+        # 6.0e-5 J/m^3; DEV CM-1608: energy in one wavelength 4.62e-7 J.
+        solved("WAVE-TUBE-ENERGY", tube, ["u_avg", "u_max"], {"u_avg": 3.0e-5, "u_max": 6.0e-5},
+               2e-2, "DEV CM-1624"),
+        solved("WAVE-TUBE-ENERGY", tube, ["E_lambda"], {"E_lambda": 4.62e-7}, 2e-2, "DEV CM-1608"),
+        # Hand-computed (u = I/v, u_max = 2u, E = u x pi d^2/4 x v/f): I = 1.0e-2 W/m^2,
+        # v = 340 m/s, 680 Hz, d = 0.10 m -> 2.941176e-5, 5.882353e-5 J/m^3, 1.154997e-7 J.
+        solved("WAVE-TUBE-ENERGY", {"I_wave": 1.0e-2, "v_wave": 340.0, "f": 680.0, "d_tube": 0.10},
+               ["u_avg", "u_max", "E_lambda"],
+               {"u_avg": 2.941176e-5, "u_max": 5.882353e-5, "E_lambda": 1.154997e-7},
+               1e-6, "hand tube"),
+        declines({"v_wave": 300.0, "f": 300.0, "d_tube": 0.14}, ["u_avg"], "energy density without I"),
+        declines({"I_wave": 9.0e-3, "v_wave": 300.0, "f": 300.0}, ["E_lambda"],
+                 "energy per wavelength without the tube diameter"),
+        # ---- SHM-Q-ENERGY-DECAY. DEV CM-1650 (256 Hz) and CM-2213 (512 Hz): energy halves
+        # in 1 s -> Q = 2.32e3 and 4.64e3.
+        solved("SHM-Q-ENERGY-DECAY", {"f": 256.0, "t_decay": 1.0, "energy_fraction": 0.5},
+               ["Q_factor"], {"Q_factor": 2.32e3}, 2e-2, "DEV CM-1650"),
+        solved("SHM-Q-ENERGY-DECAY", {"f": 512.0, "t_decay": 1.0, "energy_fraction": 0.5},
+               ["Q_factor"], {"Q_factor": 4.64e3}, 2e-2, "DEV CM-2213"),
+        # Hand-computed (E = E0 exp(-2 pi f t / Q)): 440 Hz, energy halves in 2 s ->
+        # Q = 2 pi 440 x 2 / ln 2 = 7976.954.
+        solved("SHM-Q-ENERGY-DECAY", {"f": 440.0, "t_decay": 2.0, "energy_fraction": 0.5},
+               ["Q_factor"], {"Q_factor": 7976.954}, 1e-6, "hand Q"),
+        declines({"f": 256.0, "t_decay": 1.0}, ["Q_factor"], "Q without the energy fraction"),
+        declines({"t_decay": 1.0, "energy_fraction": 0.5}, ["Q_factor"], "Q without f"),
+        # ---- EM-TLINE-LOSSLESS. DEV CE-109: Z0 = 100 ohm, v = 2.5e8 m/s -> 40 pF/m and
+        # 4e-7 H/m (no pulse given: partial closure). DEV CE-165: 15 V for 1e-8 s -> 2.25e-8 J.
+        solved("EM-TLINE-LOSSLESS", {"Z0": 100.0, "v_wave": 2.5e8}, ["C_per_m", "L_per_m"],
+               {"C_per_m": 40e-12, "L_per_m": 4e-7}, 2e-2, "DEV CE-109"),
+        solved("EM-TLINE-LOSSLESS", {"Z0": 100.0, "v_wave": 2.5e8, "V_pulse": 15.0, "t_pulse": 1e-8},
+               ["E_pulse"], {"E_pulse": 2.25e-8}, 2e-2, "DEV CE-165"),
+        # Hand-computed (C' = 1/(Z0 v), L' = Z0/v, E = V^2 t / Z0): 50 ohm line at 2.0e8 m/s
+        # -> 1.0e-10 F/m, 2.5e-7 H/m; a 10 V, 1 us pulse carries 2.0e-6 J.
+        solved("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0, "t_pulse": 1e-6},
+               ["C_per_m", "L_per_m", "E_pulse"],
+               {"C_per_m": 1.0e-10, "L_per_m": 2.5e-7, "E_pulse": 2.0e-6}, 1e-9, "hand line"),
+        declines({"Z0": 100.0}, ["C_per_m"], "C per metre without the wave speed"),
+        declines({"Z0": 100.0, "v_wave": 2.5e8, "V_pulse": 15.0}, ["E_pulse"],
+                 "pulse energy without its duration"),
+        # ---- EM-IND-SOLENOID. DEV CE-101: 1000 turns, 2 m long, radius 0.1 m -> 1.97e-2 H.
+        solved("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 1000, "l_coil": 2.0, "r_coil": 0.1},
+               ["L_self"], {"L_self": 1.97e-2}, 2e-2, "DEV CE-101"),
+        # Hand-computed (L = mu0 N^2 pi r^2 / l, mu0 = 4 pi e-7): 200 turns, 10 cm long,
+        # 2 cm radius -> 6.316547e-4 H (CODATA mu0 differs from 4 pi e-7 by ~1e-10).
+        solved("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 200, "l_coil": 0.10, "r_coil": 0.02},
+               ["L_self"], {"L_self": 6.316547e-4}, 1e-6, "hand solenoid"),
+        declines({"mu_0": mu0, "N_turns": 1000, "l_coil": 2.0}, ["L_self"], "inductance without radius"),
+        # ---- No stealing: the nearest existing cards' problems route exactly as before and
+        # never even retrieve a new card.
+        unchanged("WAVE-STRING-FIXED", {"L_string": 2.00, "n_harmonic": 1, "f": 14.29,
+                                        "mu_linear": 0.015}, ["v", "lambda_"],
+                  {"v": 57.16, "lambda_": 4.0}, "string speed problem"),
+        unchanged("MECH-DYN-ATWOOD", {"m1": 4, "m2": 6, "g": 9.8}, ["a", "T"],
+                  {"a": 1.96, "T": 47.04}, "Atwood tension"),
+        unchanged("WAVE-BASIC-RELATION", {"f": 200.0, "lambda_": 1.0}, ["v"], {"v": 200.0},
+                  "v = f lambda"),
+        unchanged("SHM-CRITICAL-DAMPING", {"m": 2.0, "k": 50.0}, ["c_damp"], {"c_damp": 20.0},
+                  "critical damping"),
+        unchanged("EM-CIRC-OHM-DC", {"V": 9.0, "I": 3.0e-3}, ["R_dc"], {"R_dc": 3000.0}, "DC Ohm"),
+        unchanged("EM-CIRC-RC-CHARGE-1TAU", {"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"],
+                  {"tau": 0.2}, "RC charging"),
+        unchanged("EM-IND-FARADAY", {"r": 0.1, "dBdt": 0.5}, ["A", "EMF"],
+                  {"EMF": 0.5 * 3.141592653589793 * 0.01}, "Faraday loop"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    # An energy "fraction" above 1 (energy growing) gives a negative Q: flagged, not verified.
+    r = solve_physics_problem("ci", "", {"f": 256.0, "t_decay": 1.0, "energy_fraction": 2.0},
+                              ["Q_factor"])
+    if r["verify"] is None or r["verify"]["status"] == "verified":
+        return False, f"negative Q was not flagged: {r['final_answer']}"
+    return True, ("5 DEV cards match DEV CM-1670/1684/2223/2255/1624/1608/1650/2213 and "
+                  "CE-101/109/165 plus hand-computed values; missing inputs decline; "
+                  "string-speed, Atwood, v=f*lambda, damping, Ohm, RC, Faraday route as before")
+
+
 def odd_angle_rules():
     """Angles like 13 and 37 degrees solve, fast. Exact sin(37*pi/180) used to stall the
     solver, so MECH-KIN-PROJ and MECH-DYN-INCLINE returned no answer at those angles."""
@@ -2157,6 +2298,7 @@ if __name__ == "__main__":
     check("book-checked cards", book_checked_cards)
     check("book-checked E&M cards", book_checked_em_cards)
     check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)
+    check("DEV-split cards", dev_split_cards)
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
