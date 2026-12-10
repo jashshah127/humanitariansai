@@ -28,7 +28,8 @@ What is deliberately NOT checked:
     as "from rest") and symbolic values -- the caller says which these are, through an
     explicit provenance map, never by guessing from variable names;
   * signs, which come from conventions (charges are magnitudes, directions are not the
-    parser's job);
+    parser's job) -- except a minus sign plainly written before a quantity that can never
+    be negative (SIGN_CHECKED): reading "-4 kg" as 4 is "sign_dropped", not grounded;
   * whether the number's dimension fits the variable. A mass may be "grounded" by a
     length that happens to have the same value.
 
@@ -49,6 +50,7 @@ import math
 import re
 from collections import namedtuple
 
+from sanity import NONNEGATIVE
 from variable_glossary import CONSTANTS, NAMED_OBJECTS, _found_objects
 
 # Relative tolerance. 1% lets 9.81 stand for 9.8 and 2.54 cm for 0.0254 m; a power of
@@ -65,6 +67,16 @@ INTERVAL_QUANTITIES = {"delta_T"}
 # Harmonic NUMBERS, which a problem usually names in words ("fundamental frequency",
 # "third harmonic") rather than as a digit. Only these can be grounded by such words.
 HARMONIC_QUANTITIES = frozenset({"n_harmonic"})
+
+# A minus sign the parse must not drop (battery V004 "mass -4 kg", V005 "for -12 s"): the
+# quantities that can never be negative (sanity.NONNEGATIVE) less the MAGNITUDES of signed
+# quantities, where reading "-3 μC" as q_abs = 3e-6 is correct (and an amplitude's sign is
+# only a phase). For these, a positive value that matches only a number written with a
+# minus is not grounded (code "sign_dropped"): flagged for review, never flipped, since
+# the badge rules then show the answer with the reason. Every other quantity keeps the
+# rule above: signs come from conventions, so the magnitude is compared.
+_SIGNED_MAGNITUDES = {"q1_abs", "q2_abs", "q_abs", "B", "E", "F", "A_amp"}
+SIGN_CHECKED = frozenset(NONNEGATIVE) - _SIGNED_MAGNITUDES
 
 _CELSIUS_OFFSET = 273.15
 _TWO_PI = 2 * math.pi
@@ -199,6 +211,14 @@ _EXPRESSION = re.compile(
     + r"))?|(" + _X_ROOT_OR_PI_TAIL + r")))(?:\s{0,2}\))?"
     r"(?:\s{0,2}/\s{0,2}" + _X_PART + r"|(?(4)|(?(5)|(?!)))))")
 _X_TOKEN = re.compile(r"\d{1,6}(?:\.\d{1,6})?|sqrt|√|π|pi")
+# "minus 4 kg", "negative 12 s": the word right before the number.
+_MINUS_WORD = re.compile(r"(?<![A-Za-z])(?:minus|negative)\s{1,3}$", re.IGNORECASE)
+# What may follow a number for its minus sign to count: the end, or punctuation.
+_ENDS_VALUE = re.compile(r"\s{0,3}(?:$|[.,;:!?)\]])")
+# Characters a minus sign may follow and still mean "negative": "= -4", "(-4", "of -4".
+# Not ^ * / e (exponents, "m s^-1") and not a letter or digit (ranges, "x-axis", dates).
+_BEFORE_MINUS = set(" \t\n\r([{=:,;<>")
+
 # An expression that carries on (1/2 × 10^3, √2^3, 1/2/3, 1/8e3) is not one this reads.
 _X_CARRIES_ON = re.compile(r"\s{0,2}(?:\^|\*\*|/)|[eE][+\-−]?\d")
 
@@ -225,8 +245,9 @@ _LATEX_SPACE = re.compile(r"\\[,;:! ]|[~$]")
 # value is the magnitude. signed carries a minus sign written right before the number;
 # only Celsius readings use it (-10 °C is 263.15 K, not 283.15 K). only, when set, is
 # the set of variable names the reading may ground (harmonic words); None means any.
-_Num = namedtuple("_Num", "start core_end value factors celsius signed only",
-                  defaults=(None,))
+# negative is the stricter reading _written_negative() makes for the sign check.
+_Num = namedtuple("_Num", "start core_end value factors celsius signed only negative",
+                  defaults=(None, False))
 
 
 def _scan_copy(text):
@@ -438,7 +459,10 @@ def _numbers_in_scan(scan):
         if math.isfinite(value):
             magnitude = abs(value)
             signed = -magnitude if _minus_before(scan, m.start()) else magnitude
-            out.append(_Num(m.start(), core_end, magnitude, factors, celsius, signed))
+            negative = _written_negative(scan, m.start(), core_end,
+                                         pc is not None or (unit is not None and unit[0]))
+            out.append(_Num(m.start(), core_end, magnitude, factors, celsius, signed,
+                            None, negative))
         pos = max(end, m.end())
     return out
 
@@ -449,6 +473,24 @@ def _minus_before(text, start):
     if start < 1 or text[start - 1] not in _MINUS_SIGNS[:3]:
         return False
     return start < 2 or not text[start - 2].isalnum()
+
+
+def _written_negative(text, start, core_end, has_unit):
+    """Does the text plainly write the number at [start, core_end) as negative, for the
+    sign check? Stricter than _minus_before, because a false alarm costs a Verified badge:
+      * a minus sign (-, −, –) right before it, itself after a space, bracket, = : , ; or
+        the start ("mass -4 kg", "= −4", "(-4)") -- not after ^ * / e or a letter or digit
+        ("10^-3", "m s^-1", "4-6 kg", "x-axis", "2026-12-09"); or the word "minus" or
+        "negative" right before it;
+      * AND a unit this module reads, a percent sign, or the end of the value (end of
+        text or punctuation) right after it. "F = -200x", "y = -0.002 sin(...)" and
+        "x - 4" are algebra, not a negative quantity."""
+    if start >= 1 and text[start - 1] in _MINUS_SIGNS[:3]:
+        minus = start < 2 or text[start - 2] in _BEFORE_MINUS
+    else:
+        minus = start >= 1 and text[start - 1].isspace() and bool(
+            _MINUS_WORD.search(text, max(0, start - 12), start))
+    return minus and bool(has_unit or _ENDS_VALUE.match(text, core_end))
 
 
 def _term_value(term):
@@ -495,15 +537,16 @@ def _extract_extras(scan):
             value = value / d if d and math.isfinite(d) else float("nan")
         if not math.isfinite(value) or value == 0:
             continue
-        factors, celsius = (1.0,), False
+        factors, celsius, has_unit = (1.0,), False, False
         if _PERCENT.match(scan, end):
-            factors = (0.01,)
+            factors, has_unit = (0.01,), True
         else:
             unit = _unit(scan, end)
             if unit is not None:
-                factors, celsius = unit[0], unit[1]
+                factors, celsius, has_unit = unit[0], unit[1], bool(unit[0])
         signed = -value if _minus_before(scan, m.start()) else value
-        out.append(_Num(m.start(), end, value, factors, celsius, signed))
+        out.append(_Num(m.start(), end, value, factors, celsius, signed, None,
+                        _written_negative(scan, m.start(), end, has_unit)))
     out.sort(key=lambda n: n.start)
     return out
 
@@ -635,6 +678,15 @@ def _check_one(name, value, source, numbers, starts, phrases):
                         if n.only is None or name in n.only])
         if in_phrase:   # a phrase with no number in it falls back to the whole text
             pool, basis = in_phrase, "source"
+    if name in SIGN_CHECKED and v >= 0:
+        # Celsius readings already carry their sign into the kelvin value.
+        negatives = [n for n in pool if n.negative and not n.celsius]
+        if negatives:
+            others = [n for n in pool if not (n.negative and not n.celsius)]
+            if _matches(name, v, others):
+                return {"origin": "model", "status": "grounded", "basis": basis}
+            if _matches(name, v, negatives):
+                return {"origin": "model", "status": "not_grounded", "code": "sign_dropped"}
     if _matches(name, v, pool):
         return {"origin": "model", "status": "grounded", "basis": basis}
     if basis == "text" and name in CONSTANTS and _close(v, CONSTANTS[name]):
@@ -659,7 +711,7 @@ def check_grounding(problem_text, knowns, sources=None, provenance=None):
         {"origin": o, "status": "exempt"}
         {"origin": "model", "status": "grounded", "basis": "source"|"text"|"engine_constant"}
         {"origin": "model", "status": "not_grounded",
-         "code": "no_matching_number"|"off_by_power_of_ten"}
+         "code": "no_matching_number"|"off_by_power_of_ten"|"sign_dropped"}
     Entries hold no problem text, no phrase and no value."""
     text = problem_text if isinstance(problem_text, str) else ""
     sources = sources if isinstance(sources, dict) else {}
@@ -717,11 +769,26 @@ def ungrounded(grounding, names=None):
                   and (names is None or n in names))
 
 
-def reason_text(names):
+def reason_text(names, grounding=None):
     """Short student-facing reason naming the quantities, e.g.
-    "the value used for t doesn't match any number written in the problem"."""
+    "the value used for t doesn't match any number written in the problem". Given the
+    grounding entries, a dropped minus sign is named as such: "the problem writes a minus
+    sign before t, but it was read as positive". Names only, never values or text."""
     names = list(names)
-    if len(names) == 1:
-        return f"the value used for {names[0]} doesn't match any number written in the problem"
-    return ("the values used for " + ", ".join(names)
-            + " don't match any number written in the problem")
+    grounding = grounding if isinstance(grounding, dict) else {}
+    dropped = [n for n in names
+               if isinstance(grounding.get(n), dict)
+               and grounding[n].get("code") == "sign_dropped"]
+    rest = [n for n in names if n not in dropped]
+    parts = []
+    if dropped:
+        parts.append("the problem writes a minus sign before " + ", ".join(dropped)
+                     + (", but it was" if len(dropped) == 1 else ", but they were")
+                     + " read as positive")
+    if len(rest) == 1:
+        parts.append(f"the value used for {rest[0]} doesn't match any number written in "
+                     "the problem")
+    elif rest:
+        parts.append("the values used for " + ", ".join(rest)
+                     + " don't match any number written in the problem")
+    return "; ".join(parts)
