@@ -21,3 +21,6 @@ eval/parse_cache.json.tmp
 # Keep the accuracy numbers (ours); not the dataset text (theirs).
 ugphysics_*.csv
 baseline_results_*.json
+eval/baseline_cache.json
+baseline_dev_*.json
+eval/baseline_dev_*.json
