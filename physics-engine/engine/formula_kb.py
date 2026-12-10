@@ -40,11 +40,14 @@ def _subs_inputs(k, names, build):
     return [e.subs(subs) for e in eqs]
 
 
-def _residual_ok(eqs, subs, tol=1e-6):
+def _residual_ok(eqs, subs, rtol=1e-9):
+    # Relative to the sides' size, like pipeline.verify(): an absolute tolerance flags
+    # correct answers near 1e16 and passes wrong ones below the tolerance.
     for eq in eqs:
-        val = (eq.lhs - eq.rhs).subs(subs)
-        val = complex(val.evalf())
-        if abs(val) > tol:
+        val = complex((eq.lhs - eq.rhs).subs(subs).evalf())
+        scale = max(abs(complex(eq.lhs.subs(subs).evalf())),
+                    abs(complex(eq.rhs.subs(subs).evalf())))
+        if not abs(val) <= rtol * scale:
             return False
     return True
 
@@ -930,14 +933,12 @@ def _em018_eqs(k):
     # The field jumps from 0 to sigma/eps0 across the surface; the charge feels the average,
     # sigma/(2 eps0), so the outward force per unit area is sigma^2/(2 eps0) (Griffiths
     # eq. 2.51), whatever the sign of Q.
-    # Written as 2 eps0 p = sigma^2, not p = sigma^2/(2 eps0): the pipeline's residual check
-    # is ABSOLUTE (1e-4), and pressures here reach 1e16 Pa, where one float ulp is ~4 Pa.
-    # Multiplying through by 2 eps0 keeps the checked residual at the scale of sigma^2.
-    # Same solution either way.
+    # Pressures here reach 1e16 Pa, where one float step is ~4 Pa; the pipeline's residual
+    # check is relative to the equation's terms, so the plain form verifies.
     sig, p = S('sigma_shell'), S('p_shell')
     return _subs_inputs(k, ('epsilon_0', 'Q_shell', 'R_shell'), lambda e0, Q, R: [
         sp.Eq(sig, Q / (4 * sp.pi * R**2)),
-        sp.Eq(2 * e0 * p, (Q / (4 * sp.pi * R**2))**2)])
+        sp.Eq(p, (Q / (4 * sp.pi * R**2))**2 / (2 * e0))])
 
 
 def _em018_verify(knowns, solved):

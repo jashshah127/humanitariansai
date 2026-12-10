@@ -8,11 +8,21 @@ The physics problem-solving engine's pipeline logic.
     ... a symbolic/numeric solver handles computation"). This module is that solver: it
     never evaluates arithmetic by guessing, only via sympy.
 """
+import math
+
 import sympy as sp
 from formula_kb import ALL_CARDS
 from models import solution_object
 
 TOL = 1e-6
+
+# Residual tolerance, RELATIVE to the size of the equation's own terms. An absolute 1e-4
+# flagged a correct 3.6e16 Pa (one float step there is ~4 Pa) and passed ANY answer below
+# 1e-4 (a 1e-12 F capacitance off by 50% has a residual of 5e-13). SI values run from
+# ~1e-67 (h^2) to ~1e50, so no fixed absolute floor is safe at both ends; the floor is the
+# largest single term of the equation instead, which keeps a near-zero answer verifiable
+# (v = v0 + a t = 0 sits next to terms of size v0) without letting small answers slide.
+RESIDUAL_RTOL = 1e-9
 
 
 class _SymbolDict(dict):
@@ -30,6 +40,7 @@ class _SymbolDict(dict):
 
 _SYMBOLIC_CACHE = {}
 _LATEX_CACHE = {}
+_TERMS_CACHE = {}
 
 
 def symbolic_solution(card):
@@ -75,6 +86,33 @@ def symbolic_latex(card):
     """The card's equations as LaTeX, for the UI. Cached with the symbolic solve."""
     symbolic_solution(card)
     return _LATEX_CACHE.get(card.id, [])
+
+
+def _equation_terms(card):
+    """Each equation's additive terms in symbols (lhs - rhs, expanded), cached per card.
+    They give the scale a residual is measured against; None when the card cannot be
+    built in symbols."""
+    if card.id not in _TERMS_CACHE:
+        try:
+            _TERMS_CACHE[card.id] = [sp.Add.make_args(sp.expand(e.lhs - e.rhs))
+                                     for e in card.build_equations(_SymbolDict())]
+        except Exception:
+            _TERMS_CACHE[card.id] = None
+    return _TERMS_CACHE[card.id]
+
+
+def _residual_within_tol(residual, eq, terms, values):
+    """|lhs - rhs| <= RESIDUAL_RTOL * scale, the scale being the largest of |lhs|, |rhs|
+    and |each term of the equation| at these values. A non-finite value never passes."""
+    sizes = []
+    for part in (eq.lhs, eq.rhs, *(terms or ())):
+        try:
+            sizes.append(abs(complex(sp.sympify(part).subs(values).evalf())))
+        except (TypeError, ValueError):
+            continue          # a term still holding a symbol has no size here
+    scale = max(sizes, default=0.0)
+    return (math.isfinite(abs(residual)) and math.isfinite(scale)
+            and abs(residual) <= RESIDUAL_RTOL * scale)
 
 
 def retrieve(unknowns_wanted, knowns_available, topic_hint=None):
@@ -286,18 +324,36 @@ def verify(card, knowns, solved, symbolic_mode=False):
     reported as indeterminate rather than silently passed."""
     eqs = card.build_equations(knowns)
     subs = {sp.Symbol(k): v for k, v in solved.items()}
+    terms = _equation_terms(card)
+    if terms is not None and len(terms) != len(eqs):
+        terms = None
+    # Values for sizing the terms: the solved unknowns plus the numeric knowns.
+    values = {sp.Symbol(k): v for k, v in knowns.items() if _is_numeric(v)}
+    values.update(subs)
     residual_details = []
     residual_ok = True
-    for eq in eqs:
+    for i, eq in enumerate(eqs):
         expr = (eq.lhs - eq.rhs).subs(subs)
+        eq_terms = terms[i] if terms else None
         if symbolic_mode:
             simplified = sp.simplify(expr)
             ok = simplified == 0
-            residual_details.append(f"{eq.lhs} = {eq.rhs}  ->  simplifies to {simplified} "
-                                    f"(symbolic identity, holds for all values)")
+            if ok:
+                residual_details.append(f"{eq.lhs} = {eq.rhs}  ->  simplifies to {simplified} "
+                                        f"(symbolic identity, holds for all values)")
+            elif not simplified.free_symbols:
+                # Every symbol cancelled and a bare number is left: float rounding when
+                # the numbers were folded in a different order (6e-27 on a correct partial
+                # answer). Judge it like a numeric residual, relative to the terms.
+                val = complex(simplified.evalf())
+                ok = _residual_within_tol(val, eq, eq_terms, values)
+                residual_details.append(f"{eq.lhs} = {eq.rhs}  ->  residual {val.real:.2e}")
+            else:
+                residual_details.append(f"{eq.lhs} = {eq.rhs}  ->  simplifies to {simplified} "
+                                        f"(not an identity)")
         else:
             val = complex(expr.evalf())
-            ok = abs(val) < 1e-4
+            ok = _residual_within_tol(val, eq, eq_terms, values)
             residual_details.append(f"{eq.lhs} = {eq.rhs}  ->  residual {val.real:.2e}")
         residual_ok = residual_ok and ok
 
