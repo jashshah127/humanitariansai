@@ -2196,6 +2196,21 @@ def gemini_reply_thought_parts():
     return True, "thought parts skipped; plain and split replies read whole"
 
 
+def gemini_retry_waits():
+    """A per-minute 429 waits as long as Google says; a per-day 429 stops at once."""
+    from parse import _retry_wait
+    cases = [((429, '"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"', 0), None),
+             ((429, '"retryDelay": "37s"', 0), 38.0),
+             ((429, '"retryDelay": "500s"', 0), 90.0),
+             ((429, "", 1), 30.0),
+             ((503, "", 2), 4)]
+    for args, want in cases:
+        got = _retry_wait(*args)
+        if got != want:
+            return False, f"_retry_wait{args!r} = {got!r}, expected {want!r}"
+    return True, "per-day quota stops at once; per-minute waits retryDelay (capped 90 s); others back off"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -3280,6 +3295,7 @@ if __name__ == "__main__":
     check("grounding reads words and expressions", grounding_words_rules)
     check("parser evaluates written expressions", parser_expression_rules)
     check("model reply skips thought parts", gemini_reply_thought_parts)
+    check("model retries follow the quota", gemini_retry_waits)
     check("grounding keeps written minus signs", grounding_sign_rules)
     check("sign message names the quantity", sign_message_rules)
     check("grounding stays fast on long input", grounding_speed)

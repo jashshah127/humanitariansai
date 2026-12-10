@@ -138,6 +138,22 @@ class ClaudeLLM:
 
 
 
+def _retry_wait(code, body, attempt):
+    """Seconds to wait before retrying a failed Gemini call, or None to stop now.
+
+    A 429 for the per-DAY quota will not clear by waiting, so it stops at once. A
+    per-minute 429 says how long to wait ("retryDelay": "37s"); the old fixed 1/2/4 s
+    backoff retried inside the same minute and failed every time, so parallel benchmark
+    shards aborted (2026-12-10). Other errors keep the short exponential backoff."""
+    import re as _re
+    if code == 429:
+        if "PerDay" in body:
+            return None
+        m = _re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', body)
+        return min(float(m.group(1)) + 1, 90.0) if m else 30.0
+    return 2 ** attempt
+
+
 def _reply_text(data):
     """The answer text of a generateContent reply. Thinking models (Gemma 4, newer
     Gemini) can return their reasoning as separate parts marked "thought": true, ahead
@@ -211,15 +227,16 @@ class GeminiLLM:
                     data = _json.loads(r.read())
                 return _reply_text(data)
             except Exception as e:
-                detail = ""
+                body = ""
                 if hasattr(e, "read"):
                     try:
-                        detail = e.read().decode()[:300]
+                        body = e.read().decode()
                     except Exception:
                         pass
-                if attempt == 3:
-                    raise ParseError(f"Gemini call failed after retries: {e} {detail}")
-                time.sleep(2 ** attempt)   # backoff on 429 / transient errors
+                wait = _retry_wait(getattr(e, "code", None), body, attempt)
+                if attempt == 3 or wait is None:
+                    raise ParseError(f"Gemini call failed after retries: {e} {body[:300]}")
+                time.sleep(wait)
 
 
 class OllamaLLM:

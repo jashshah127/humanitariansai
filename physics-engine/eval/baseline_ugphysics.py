@@ -92,9 +92,17 @@ class Gemini:
                 from parse import _reply_text
                 return _reply_text(data)   # skips "thought" parts
             except Exception as e:
-                if attempt == 3:
-                    raise RuntimeError(f"Gemini call failed after retries: {e}")
-                time.sleep(2 ** (attempt + 2))
+                from parse import _retry_wait
+                body = ""
+                if hasattr(e, "read"):
+                    try:
+                        body = e.read().decode()
+                    except Exception:
+                        pass
+                wait = _retry_wait(getattr(e, "code", None), body, attempt + 2)
+                if attempt == 3 or wait is None:
+                    raise RuntimeError(f"Gemini call failed after retries: {e} {body[:300]}")
+                time.sleep(wait)
 
 
 def boxed_contents(text):
