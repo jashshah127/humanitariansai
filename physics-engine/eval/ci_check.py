@@ -1831,6 +1831,80 @@ def benchmark_scoring_rules():
     return True, "cm/% converted to SI; wrong answers still wrong; degrees readable"
 
 
+def symbolic_scoring_rules():
+    """Symbolic ground truth (boxed LaTeX) is compared to the engine's formula by algebra,
+    not by string. Hand-written cases in UGPhysics answer style -- none taken from the
+    frozen test split. Needs antlr4-python3-runtime==4.11; without it the path must
+    degrade to NOT_COMPARABLE, never to a mismatch, and this check says it skipped."""
+    import sympy as sp
+    from answer_match import compare_symbolic, _engine_expr, _try_parse_latex, Verdict
+    M, X, N = Verdict.MATCH, Verdict.MISMATCH, Verdict.NOT_COMPARABLE
+
+    # Engine side, no antlr needed: the engine's I (current), E (field), Q, gamma are
+    # variables, not sympy's imaginary unit / Euler's number / functions.
+    if {s.name for s in _engine_expr("B*I*L*gamma + q*E + Q*S").free_symbols} != \
+            {"B", "I", "L", "gamma", "q", "E", "Q", "S"}:
+        return False, "engine variables I/E/Q/S/gamma read as sympy constants"
+
+    # Missing (or wrong-version) antlr must degrade, not crash or score wrong. Probe the
+    # real parser FIRST: sympy caches its antlr imports on first use, so hiding antlr4
+    # before that would disable the parser for the rest of the run.
+    have_antlr = _try_parse_latex("x") is not None
+    saved = sys.modules.get("antlr4", "absent")
+    sys.modules["antlr4"] = None
+    try:
+        degraded = compare_symbolic({"T": "2*g*m1*m2/(m1+m2)"}, r"\boxed{\frac{2m_1m_2g}{m_1+m_2}}")
+    finally:
+        if saved == "absent":
+            del sys.modules["antlr4"]
+        else:
+            sys.modules["antlr4"] = saved
+    if degraded[0] != N:
+        return False, f"without antlr4 the symbolic path gave {degraded[0]}, not not_comparable"
+    if not have_antlr:
+        return True, ("antlr4-python3-runtime==4.11 NOT installed: LaTeX cases SKIPPED; "
+                      "path degrades to not_comparable as intended")
+
+    cases = [
+        # same answer written differently
+        ({"a": "g*(m2-m1)/(m1+m2)"}, r"\boxed{-\frac{g(m_1-m_2)}{m_1+m_2}}", M),
+        ({"a": "-g*(m1-m2)/(m1+m2)"}, r"\boxed{\dfrac{g\left(m_2-m_1\right)}{m_1+m_2}}", M),
+        ({"T": "2*g*m1*m2/(m1 + m2)"}, r"\boxed{T = \frac{2 m_1 m_2 g}{m_1 + m_2}}", M),
+        ({"F": "m*v**2/r"}, r"\boxed{m v^2 \cdot \frac{1}{r}}", M),
+        ({"F": "m*v**2/r"}, r"\boxed{mv^2/r}", M),
+        ({"v": "sqrt(2*g*h)"}, r"\boxed{\sqrt{2gh}}", M),
+        ({"v": "sqrt(k/m)*x"}, r"\boxed{x\sqrt{\frac{k}{m}}}", M),
+        ({"T": "2*pi*sqrt(l/g)"}, r"\boxed{2\pi\sqrt{\frac{l}{g}}}", M),
+        ({"v": "k*exp(-b*t)/(c-b) - g/c"}, r"\boxed{v = \frac{k}{c-b}e^{-bt} - \frac{g}{c}}", M),
+        ({"v": "k*exp(-b*t)/(c-b) - g/c"}, r"\boxed{\frac{k}{c-b}\mathrm{e}^{-bt}-\frac{g}{c}}", M),
+        ({"x": "v0*sin(theta)*t"}, r"\boxed{v_0 t \sin\theta}", M),
+        ({"x": "sin(theta)**2 + cos(theta)**2"}, r"\boxed{1}", M),
+        ({"F": "B*I*L*sin(theta)"}, r"\boxed{I L B \sin\theta}", M),
+        ({"E": "Q/(4*pi*epsilon_0*r**2)"}, r"\boxed{\frac{Q}{4\pi\varepsilon_0 r^2}}", M),
+        ({"KE": "m*v**2/2"}, r"\boxed{\frac{1}{2} m v^{2} \text{ J}}", M),
+        ({"v": "v_max*cos(omega*t)"}, r"\boxed{v_{\mathrm{max}}\cos(\omega t)}", M),
+        ({"a": "0", "v": "v"}, r"\boxed{0, v}", M),
+        # genuinely different answers
+        ({"a": "g*(m1-m2)/(m1+m2)"}, r"\boxed{\frac{g(m_2-m_1)}{m_1+m_2}}", X),      # sign
+        ({"T": "g*m1*m2/(m1 + m2)"}, r"\boxed{T = \frac{2 m_1 m_2 g}{m_1 + m_2}}", X),  # factor 2
+        ({"v": "k*exp(b*t)/(c-b) - g/c"}, r"\boxed{v = \frac{k}{c-b}e^{-bt} - \frac{g}{c}}", X),
+        ({"v": "sqrt(g*h)"}, r"\boxed{\sqrt{2gh}}", X),
+        ({"a": "0"}, r"\boxed{0, v}", X),
+        # unreadable truth is not a wrong engine
+        ({"F": "m*a"}, r"\boxed{\vec{F}}", N),
+        ({"T": "2*g*m1*m2/(m1+m2)"}, r"\boxed{\frac{2m_1m_2g}{m_1+m_2}, a = \hat{x}}", N),
+    ]
+    for eng, truth, want in cases:
+        got, detail = compare_symbolic(eng, truth)
+        if got != want:
+            return False, f"{eng} vs {truth}: {got}, expected {want} ({detail})"
+    if _try_parse_latex(r"e^{-bt}") != sp.exp(-sp.Symbol("b") * sp.Symbol("t")):
+        return False, "e^{-bt} not read as the exponential"
+    return True, (f"{len(cases)} LaTeX cases: equal forms match (\\frac/\\dfrac/\\cdot/\\left, "
+                  "m_1~m1, e^{x}, units dropped); sign / factor-2 errors mismatch; "
+                  "unreadable LaTeX is not_comparable")
+
+
 def phase1_end_to_end():
     out = subprocess.run([sys.executable, os.path.join(HERE, "demo_phase1.py")],
                          capture_output=True, text=True)
@@ -1861,6 +1935,7 @@ if __name__ == "__main__":
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("grounded solve badges", grounded_solve_badges)
     check("benchmark scoring units", benchmark_scoring_rules)
+    check("symbolic answer comparison", symbolic_scoring_rules)
     check("glossary covers every card variable", glossary_covers_cards)
     check("identity scoping enforced", identity_scoping_enforced)
     print("\nPhase 2 invariants")
