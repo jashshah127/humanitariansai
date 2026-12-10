@@ -153,6 +153,16 @@ GLOSSARY = {
                      aliases=["R_earth", "earth_radius", "planet_radius", "R_planet"]),
     "r":        dict(desc="radial distance / separation / loop radius", unit="m",
                      aliases=["separation", "distance_between", "radial_distance", "loop_radius"]),
+    # Stopping a fall (MECH-STOPPING-FORCE). Not `h` (altitude for orbits) or `d` (incline
+    # slide distance): new names so neither card can close on the other's problem.
+    "h_fall":   dict(desc="height a body DROPS from rest before it first touches the ground",
+                     unit="m", aliases=["drop_height", "fall_height", "height_of_fall"]),
+    "d_stop":   dict(desc="distance over which a falling body is brought to rest after contact "
+                          "(knees bending, sand)", unit="m",
+                     aliases=["stopping_distance", "deceleration_distance"]),
+    "F_stop":   dict(desc="average force the ground exerts while stopping a falling body, "
+                          "weight included (ASKED FOR)", unit="N",
+                     aliases=["stopping_force", "average_stopping_force", "landing_force"]),
 
     # --- vibrations & waves
     # `k` is spring constant and `A` is loop area elsewhere in this KB, so wave number
@@ -249,6 +259,31 @@ GLOSSARY = {
     # No bare "n" alias: in this KB "n" also means moles (PV = nRT), and in E&M
     # problems it means turns per metre. Mapping it to the harmonic number turned
     # solenoid problems into sound-pipe problems.
+    # Pipe length (WAVE-PIPE-OPEN-LENGTH / WAVE-PIPE-CLOSED-LENGTH). Not `L`: that is the
+    # INPUT of the existing pipe cards, and one name per pipe type keeps the two apart.
+    "L_pipe_open":   dict(desc="length of a pipe OPEN AT BOTH ENDS (ASKED FOR)", unit="m",
+                          aliases=["open_pipe_length", "length_of_open_pipe"]),
+    "L_pipe_closed": dict(desc="length of a pipe CLOSED AT ONE END (ASKED FOR)", unit="m",
+                          aliases=["closed_pipe_length", "length_of_closed_pipe"]),
+    # Doppler pass-by and source speed (WAVE-DOPPLER-PASSBY / WAVE-DOPPLER-SOURCE-SPEED).
+    "f_approach":  dict(desc="pitch heard while a moving source comes straight TOWARD a "
+                             "stationary listener", unit="Hz",
+                        aliases=["approaching_frequency", "frequency_approaching"]),
+    "f_recede":    dict(desc="pitch heard while a moving source goes straight AWAY from a "
+                             "stationary listener", unit="Hz",
+                        aliases=["receding_frequency", "frequency_receding"]),
+    "v_passby":    dict(desc="speed of a source passing a stationary listener, from the "
+                             "approaching and receding pitches (ASKED FOR)", unit="m/s",
+                        aliases=["passby_speed", "speed_of_passing_source"]),
+    "v_source_abs": dict(desc="SIZE of a source's velocity along the line of sight, from a "
+                              "heard pitch (ASKED FOR); v_source carries the sign", unit="m/s",
+                         aliases=["source_speed_magnitude", "line_of_sight_speed"]),
+    # Isotropic point source (WAVE-POINT-SOURCE-DISTANCE).
+    "P_source":    dict(desc="average POWER radiated by a point source in all directions. "
+                             "Not pressure", unit="W",
+                        aliases=["source_power", "emitted_power", "radiated_power"]),
+    "r_source":    dict(desc="distance from an isotropic point source (ASKED FOR)", unit="m",
+                        aliases=["distance_from_source", "source_distance"]),
     "v_escape":  dict(desc="escape velocity from a body's surface", unit="m/s",
                       aliases=["escape_velocity", "escape_speed", "v_esc"]),
 
@@ -325,6 +360,30 @@ GLOSSARY = {
                                "potential_of_sphere"]),
     "Q_sphere": dict(desc="charge on an isolated conducting sphere (ASKED FOR)", unit="C",
                      aliases=["sphere_charge", "charge_on_sphere", "Q_conductor", "bubble_charge"]),
+    # Charged shell pressure (EM-ELEC-SHELL-PRESSURE). Q_shell is GIVEN here, unlike
+    # Q_sphere, which the sphere-potential card is asked for.
+    "Q_shell":  dict(desc="charge spread uniformly over a thin spherical shell (GIVEN)", unit="C",
+                     aliases=["shell_charge", "charge_on_shell"]),
+    "R_shell":  dict(desc="radius of a uniformly charged thin spherical shell", unit="m",
+                     aliases=["shell_radius", "radius_of_shell"]),
+    "sigma_shell": dict(desc="surface charge density on a uniformly charged spherical shell",
+                        unit="C/m^2", aliases=["shell_surface_charge_density"]),
+    "p_shell":  dict(desc="outward electric force PER UNIT AREA on a charged spherical shell "
+                          "(electrostatic pressure, ASKED FOR)", unit="Pa",
+                     aliases=["electrostatic_pressure", "force_per_unit_area_on_shell"]),
+    # Isolated capacitor, gap changed at fixed charge (EM-CAP-ISOLATED-GAP-WORK).
+    "A_plate":  dict(desc="area of EACH plate of a parallel-plate capacitor", unit="m^2",
+                     aliases=["plate_area", "area_of_plates"]),
+    "d_gap_initial": dict(desc="plate separation BEFORE the gap is changed", unit="m",
+                          aliases=["initial_gap", "initial_plate_separation"]),
+    "d_gap_final":   dict(desc="plate separation AFTER the gap is changed", unit="m",
+                          aliases=["final_gap", "final_plate_separation"]),
+    "V_charged": dict(desc="voltage a capacitor was charged to BEFORE being disconnected from "
+                           "the source", unit="V",
+                      aliases=["charging_voltage", "V_before_disconnect"]),
+    "W_gap":    dict(desc="work done by an external agent to change the plate gap of an "
+                          "ISOLATED (disconnected) capacitor (ASKED FOR; negative if it shrinks)",
+                     unit="J", aliases=["work_to_widen_gap", "work_to_separate_plates"]),
 
     # --- circuits
     "R1":       dict(desc="first resistance", unit="ohm", aliases=["resistance1", "R_1"]),
@@ -400,6 +459,20 @@ GLOSSARY = {
                      aliases=["solenoid_radius", "coil_radius", "radius_of_solenoid"]),
     "L_self":   dict(desc="SELF-inductance of a coil (ASKED FOR)", unit="H",
                      aliases=["self_inductance", "inductance", "L_inductance"]),
+    # Ring core with an air gap (EM-IND-TOROID-GAP). Own output name, so the long-solenoid
+    # card and this one never compete for one unknown.
+    "A_core":   dict(desc="CROSS-SECTIONAL area of a ring (toroid) core", unit="m^2",
+                     aliases=["core_area", "core_cross_section"]),
+    "r_ring":   dict(desc="MEAN radius of a ring (toroid) core, centre of the ring to the "
+                          "middle of the core", unit="m",
+                     aliases=["ring_radius", "mean_radius", "toroid_radius"]),
+    "gap_width": dict(desc="width of an air gap cut across a ring core (0 if none)", unit="m",
+                      aliases=["air_gap", "gap_length"]),
+    "mu_r":     dict(desc="RELATIVE permeability of a core material (1 for air)",
+                     unit="dimensionless", aliases=["relative_permeability"]),
+    "L_toroid": dict(desc="SELF-inductance of a coil wound on a ring (toroid) core, with or "
+                          "without an air gap (ASKED FOR)", unit="H",
+                     aliases=["toroid_inductance", "inductance_of_toroid"]),
     "B":        dict(desc="magnetic field magnitude", unit="T",
                      aliases=["magnetic_field", "B_field", "flux_density"]),
     "q":        dict(desc="charge of the moving particle", unit="C",
