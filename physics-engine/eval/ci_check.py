@@ -1462,6 +1462,125 @@ def book_checked_em_cards():
                   "and RC problems route as before")
 
 
+def book_checked_mech_wave_cards():
+    """Battery 2026-12-09 cards P017, P018, P022: each checked against the battery's worked
+    value AND a printed textbook value, verified, declining when an input is missing, and
+    leaving the nearest existing card's problem routed exactly as before."""
+    import math
+    from pipeline import solve_physics_problem
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def card_of(r):
+        return r["retrieve"].get("matched")
+
+    def near(got, want, rel=None, abs_=None):
+        tol = abs_ if abs_ is not None else rel * abs(want)
+        return got is not None and abs(got - want) <= tol
+
+    # ---- WAVE-STRING-FIXED (P018). OpenStax University Physics Vol. 1, Example 16.7,
+    # eqs. 16.15 (lambda_n = 2L/n) and 16.16 (f_n = n v/2L): L = 2.00 m, v = 57.15 m/s,
+    # printed lambda = 4.00, 2.00, 1.333 m and f = 14.29, 28.58, 42.87 Hz. Feeding the
+    # printed f_n back must return v = 57.15 m/s (0.1% covers the book's 4-figure rounding).
+    for n, f_n, lam in [(1, 14.29, 4.00), (2, 28.58, 2.00), (3, 42.87, 1.333)]:
+        r = run({"L_string": 2.00, "n_harmonic": n, "f": f_n}, ["v", "lambda_"])
+        a = r["final_answer"] or {}
+        if card_of(r) != "WAVE-STRING-FIXED" or not near(a.get("v"), 57.15, rel=1e-3) \
+                or not near(a.get("lambda_"), lam, abs_=5e-4):
+            return False, f"string card vs OpenStax 16.7 (n={n}): {r['route']} {a}"
+        if r["verify"]["status"] != "verified":
+            return False, f"string card OpenStax n={n} not verified"
+    # Battery P018: violin string, L = 0.5 m, fundamental 200 Hz -> v = 200 m/s (tol 0.1%).
+    r = run({"L_string": 0.5, "n_harmonic": 1, "f": 200.0}, ["v"])
+    if card_of(r) != "WAVE-STRING-FIXED" or not near((r["final_answer"] or {}).get("v"), 200.0, rel=1e-3) \
+            or r["verify"]["status"] != "verified":
+        return False, f"battery P018: {r['route']} {r['final_answer']}"
+    # Missing the frequency: must decline. A PIPE length `L` must not reach the string card.
+    if run({"L_string": 0.5, "n_harmonic": 1}, ["v"])["route"] != "no_deterministic_path":
+        return False, "string card answered v without f"
+    if run({"L": 0.5, "n_harmonic": 1, "f": 200.0}, ["v"])["route"] != "no_deterministic_path":
+        return False, "a pipe length L reached the string card"
+    # Nearest cards unchanged: v = f*lambda still WAVE-BASIC-RELATION alone; a pipe problem
+    # (v, L, n -> f) is still the open/closed pipe arbitration it was, string card not asked.
+    r = run({"f": 200.0, "lambda_": 1.0}, ["v"])
+    if card_of(r) != "WAVE-BASIC-RELATION" or r["final_answer"] != {"v": 200.0}:
+        return False, f"v = f*lambda problem rerouted: {r['route']} {card_of(r)}"
+    r = run({"v": 343.0, "L": 0.5, "n_harmonic": 1}, ["f"])
+    if (r["route"] != "ambiguous_multiple_deterministic_paths"
+            or r["retrieve"]["multiple_matched"] != ["WAVE-PIPE-OPEN", "WAVE-PIPE-CLOSED"]
+            or "WAVE-STRING-FIXED" in r["retrieve"]["candidates_considered"]):
+        return False, f"pipe problem routing changed: {r['route']} {r['retrieve']}"
+
+    # ---- MECH-DYN-INCLINE-UP (P017). Battery: theta = 30, mu = sqrt(3)/12, v0 = 1.5 m/s,
+    # a = g(sin30 + mu cos30) = 5g/8, t1 = 0.244898 s (tol 0.5%); UGPhysics
+    # ClassicalMechanics-1571 prints 0.245 s.
+    r = run({"v0": 1.5, "theta_deg": 30, "mu": math.sqrt(3) / 12, "g": 9.8}, ["t_stop"])
+    t = (r["final_answer"] or {}).get("t_stop")
+    if card_of(r) != "MECH-DYN-INCLINE-UP" or not near(t, 0.244898, rel=0.005) \
+            or not near(t, 0.245, rel=0.005) or r["verify"]["status"] != "verified":
+        return False, f"battery P017: {r['route']} {r['final_answer']}"
+    # Textbook: OpenStax Vol. 1 section 6.2 has NO printed sliding-UP example. Its Example
+    # 6.14 is the down-slope form a = g(sin13 - 0.20 cos13) = 0.29 m/s^2. Consistency check:
+    # the old card must still print 0.29, and the up-slope magnitude with the same theta,
+    # mu must be that printed form with friction's sign flipped: a_up - 2 mu g cos13 = 0.29.
+    # (MECH-DYN-INCLINE itself is not run at 13 degrees here: its exact-trig solve of
+    # sin(13*pi/180) runs for minutes, a pre-existing issue outside this card.)
+    up = run({"v0": 1.0, "theta_deg": 13, "mu": 0.20, "g": 9.8}, ["a_up"])
+    a_up = (up["final_answer"] or {}).get("a_up")
+    flip = 2 * 0.20 * 9.8 * math.cos(math.radians(13))
+    if card_of(up) != "MECH-DYN-INCLINE-UP" or a_up is None or not near(a_up - flip, 0.29, abs_=0.005) \
+            or up["verify"]["status"] != "verified":
+        return False, f"up-slope vs OpenStax 6.14 with friction flipped: {a_up} - {flip:.4f} != 0.29"
+    # Missing mu: must decline, not drop friction.
+    if run({"v0": 1.5, "theta_deg": 30, "g": 9.8}, ["t_stop"])["route"] != "no_deterministic_path":
+        return False, "incline-up card answered without mu"
+    # Golden-set slide-DOWN problem: still MECH-DYN-INCLINE alone, same numbers.
+    r = run({"theta_deg": 30, "mu": 0.2, "g": 9.8, "d": 4}, ["a", "v"])
+    a_g = 9.8 * (0.5 - 0.2 * math.cos(math.radians(30)))
+    if card_of(r) != "MECH-DYN-INCLINE" or not near(r["final_answer"]["a"], a_g, abs_=1e-9) \
+            or not near(r["final_answer"]["v"], math.sqrt(8 * a_g), abs_=1e-9):
+        return False, f"slide-down problem rerouted: {r['route']} {card_of(r)}"
+
+    # ---- WAVE-ECHO-BEAT (P022). Battery: fork 440 Hz carried AWAY from a wall at 1.2 m/s,
+    # sound 330 m/s: f_wall = 438.41, f_echo = 436.81, beat = 3.18841 Hz (tol 1%).
+    r = run({"f_source": 440.0, "v_sound": 330.0, "v_away_wall": 1.2}, ["f_beat"])
+    a = r["final_answer"] or {}
+    if card_of(r) != "WAVE-ECHO-BEAT" or not near(a.get("f_beat"), 3.18841, rel=0.01) \
+            or not near(a.get("f_wall"), 438.41, abs_=0.005) \
+            or not near(a.get("f_echo"), 436.81, abs_=0.005) or r["verify"]["status"] != "verified":
+        return False, f"battery P022: {r['route']} {a}"
+    # Textbook, each Doppler step: OpenStax Vol. 1 Example 17.8, f_s = 150 Hz, source at
+    # 35.0 m/s, sound 340 m/s -> approaching 167 Hz, receding 136 Hz (the wall is the
+    # stationary observer of step 1).
+    for u, want in [(-35.0, 167.0), (35.0, 136.0)]:
+        r = run({"f_source": 150.0, "v_sound": 340.0, "v_away_wall": u}, ["f_wall"])
+        if card_of(r) != "WAVE-ECHO-BEAT" or not near((r["final_answer"] or {}).get("f_wall"), want, abs_=0.5):
+            return False, f"echo card step 1 vs OpenStax 17.8 (u={u}): {r['final_answer']}"
+    # Beat step: OpenStax Example 17.7 prints f_beat = |512 - 256| = 256 Hz. Constructed
+    # case: receding at c/3 halves the echo, (c - u)/(c + u) = 1/2, so 512 Hz -> 256 Hz.
+    r = run({"f_source": 512.0, "v_sound": 340.0, "v_away_wall": 340.0 / 3}, ["f_beat"])
+    a = r["final_answer"] or {}
+    if not near(a.get("f_echo"), 256.0, abs_=1e-6) or not near(a.get("f_beat"), 256.0, abs_=1e-6) \
+            or r["verify"]["status"] != "verified":
+        return False, f"echo card beat step vs OpenStax 17.7: {a}"
+    # Missing the speed of sound, or the walking speed: must decline.
+    for kn in ({"f_source": 440.0, "v_away_wall": 1.2}, {"f_source": 440.0, "v_sound": 330.0}):
+        if run(kn, ["f_beat"])["route"] != "no_deterministic_path":
+            return False, f"echo card answered with {sorted(kn)} only"
+    # Plain one-step Doppler (asks f_observed): still WAVE-DOPPLER alone, 17.8's 167 Hz.
+    r = run({"f_source": 150.0, "v_sound": 340.0, "v_observer": 0.0, "v_source": 35.0},
+            ["f_observed"])
+    if card_of(r) != "WAVE-DOPPLER" or "WAVE-ECHO-BEAT" in r["retrieve"]["candidates_considered"] \
+            or not near(r["final_answer"]["f_observed"], 167.0, abs_=0.5):
+        return False, f"one-step Doppler rerouted: {r['route']} {r['retrieve']}"
+
+    return True, ("WAVE-STRING-FIXED matches OpenStax 16.7 + battery P018; MECH-DYN-INCLINE-UP "
+                  "matches battery P017/UGPhysics 0.245 s and OpenStax 6.14 with friction "
+                  "flipped; WAVE-ECHO-BEAT matches battery P022 and OpenStax 17.8/17.7; "
+                  "missing inputs decline; nearest cards route as before")
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -2012,6 +2131,7 @@ if __name__ == "__main__":
     check("partial closure", partial_closure_rules)
     check("book-checked cards", book_checked_cards)
     check("book-checked E&M cards", book_checked_em_cards)
+    check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)

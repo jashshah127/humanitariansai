@@ -77,6 +77,19 @@ GLOSSARY = {
                      aliases=["mass2", "mass_2", "m_2", "second_mass"]),
     "mu":       dict(desc="coefficient of kinetic friction", unit="dimensionless",
                      aliases=["friction", "mu_k", "coefficient_of_friction", "friction_coefficient"]),
+    # Block moving UP an incline (MECH-DYN-INCLINE-UP). Own names, not `a`/`t`/`d`: those
+    # are the sliding-DOWN card's quantities, and a = g(sin - mu cos) there vs
+    # g(sin + mu cos) here is exactly the slip the separate names guard against.
+    "a_up":     dict(desc="deceleration MAGNITUDE of a block sliding UP an incline with "
+                          "friction, g(sin(theta) + mu cos(theta))", unit="m/s^2",
+                     aliases=["deceleration_up_incline", "a_up_incline"]),
+    "t_stop":   dict(desc="time for a block sliding UP an incline to stop, i.e. to reach its "
+                          "highest point", unit="s",
+                     aliases=["time_to_stop", "stopping_time", "time_to_highest_point",
+                              "time_to_top"]),
+    "d_up":     dict(desc="distance a block slides UP an incline before it stops",
+                     unit="m",
+                     aliases=["distance_up_incline", "distance_to_highest_point"]),
     # `T` is the worst collision in the KB: string tension (N, force) on the Atwood card,
     # orbital period and cyclotron period (s, time) on two others. Force vs time is a
     # DIMENSIONAL contradiction, not just a naming overlap -- units.audit_units() detects
@@ -173,6 +186,24 @@ GLOSSARY = {
                        unit="m/s", aliases=["observer_speed", "v_obs", "listener_speed"]),
     "v_source":  dict(desc="source's speed, POSITIVE when moving toward the observer",
                       unit="m/s", aliases=["source_speed", "v_src"]),
+    # Echo beats (WAVE-ECHO-BEAT): one person carries the source and listens, moving
+    # relative to a stationary wall. Separate names from the one-step Doppler outputs so a
+    # plain Doppler problem (which asks f_observed) can never reach the two-step card.
+    "v_away_wall": dict(desc="speed of the person who CARRIES the source and listens, moving "
+                             "straight relative to a stationary wall: POSITIVE when moving "
+                             "AWAY from the wall, NEGATIVE when moving toward it",
+                        unit="m/s", aliases=["speed_away_from_wall", "v_from_wall"]),
+    "f_wall":    dict(desc="frequency arriving at (and re-emitted by) the stationary wall",
+                      unit="Hz", aliases=["frequency_at_wall", "wall_frequency"]),
+    "f_echo":    dict(desc="frequency of the echo as heard by the moving person", unit="Hz",
+                      aliases=["echo_frequency", "reflected_frequency"]),
+    "f_beat":    dict(desc="beat frequency, the difference between two heard frequencies",
+                      unit="Hz", aliases=["beat_frequency", "beats_per_second", "f_beats"]),
+    # String fixed at both ends (WAVE-STRING-FIXED). Not `L`: that is the wire/pipe length
+    # of other cards, and a closed pipe's L must never reach the string formula.
+    "L_string":  dict(desc="length of a string FIXED AT BOTH ENDS (violin, guitar, piano "
+                           "wire). Not a pipe length", unit="m",
+                      aliases=["string_length", "length_of_string", "L_str"]),
     "n_harmonic": dict(desc="harmonic number. Open pipe: any integer. Closed pipe: ODD only",
                        unit="dimensionless",
                        aliases=["harmonic", "harmonic_number", "mode_number"]),
