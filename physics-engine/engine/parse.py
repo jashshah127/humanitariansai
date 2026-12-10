@@ -33,7 +33,7 @@ from variable_glossary import (
     inject_named_objects,
     GLOSSARY,
 )
-from grounding import check_grounding
+from grounding import check_grounding, expression_value
 
 # The problem text goes between these two lines. A student can type anything, including
 # these markers, so _fence() shortens every run of 3+ angle brackets in the text first:
@@ -394,7 +394,10 @@ def parse_problem(raw_problem, llm):
     # form the prompt asks for: "Q": {"value": "Q"}, "omega": {"value": "\\omega"}, or
     # even a description ("point charge at the center"). Failing the whole parse on
     # that threw away problems that were read correctly. Instead:
-    #   * a string that is really a number ("4.5") becomes that number;
+    #   * a string that is really a number ("4.5") becomes that number, and so does a
+    #     small written expression of numbers, sqrt and pi ("sqrt(3)/12", "1/8", "2*pi");
+    #     read by grounding.expression_value(), never eval()'d -- anything with a name in
+    #     it ("m", "g*h") is not one and stays symbolic;
     #   * any other string makes that variable symbolic, under ITS OWN name -- the text
     #     is never trusted as a value (a model that wrote "a": "b" swapped two radii);
     #   * every coercion is reported, and a string that looks like a formula is
@@ -410,6 +413,11 @@ def parse_problem(raw_problem, llm):
             continue
         except ValueError:
             pass
+        x = expression_value(v)
+        if x is not None:
+            values[n] = x
+            coerced[n] = v
+            continue
         values[n] = sp.Symbol(n)
         symbolic_names.append(n)
         coerced[n] = v
