@@ -1722,6 +1722,233 @@ def dev_split_cards():
                   "string-speed, Atwood, v=f*lambda, damping, Ohm, RC, Faraday route as before")
 
 
+def dev_split_cards_2():
+    """Second pass of DEV-split cards (eval/dev_gap_analysis.md), same rules as
+    dev_split_cards(): each card matches the dataset answer of its DEV problem (hand-made
+    parse, cited by id; no problem text stored here) AND an independent hand computation
+    with other numbers, is verified, declines when an input is missing, flags inputs outside
+    its physics, and leaves the nearest existing cards' problems (the first pass's DEV cards
+    and the Doppler / pipe / echo cards included) routed exactly as before."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    mu0, eps0 = CONSTANTS["mu_0"], CONSTANTS["epsilon_0"]
+    new_ids = {"WAVE-PIPE-OPEN-LENGTH", "WAVE-PIPE-CLOSED-LENGTH", "WAVE-DOPPLER-PASSBY",
+               "WAVE-DOPPLER-SOURCE-SPEED", "WAVE-POINT-SOURCE-DISTANCE", "MECH-STOPPING-FORCE",
+               "EM-IND-TOROID-GAP", "EM-CAP-ISOLATED-GAP-WORK", "EM-ELEC-SHELL-PRESSURE"}
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def flagged(card_id, knowns, unknowns, label):
+        # Answered by the card, but NOT verified: the inputs are outside its physics.
+        r = run(knowns, unknowns)
+        if r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"] is None or r["verify"]["status"] == "verified":
+            return f"{label}: not flagged: {r['final_answer']}"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label, rel=1e-9):
+        r = run(knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, rel, label)
+
+    problems = [
+        # ---- WAVE-PIPE-OPEN-LENGTH. DEV ClassicalMechanics-1657: fundamental 300 Hz, sound
+        # 330 m/s -> 0.55 m. Hand (L = n v / 2f): 340 m/s, n = 2 at 170 Hz -> 2.0 m.
+        solved("WAVE-PIPE-OPEN-LENGTH", {"v_sound": 330.0, "f": 300.0, "n_harmonic": 1},
+               ["L_pipe_open"], {"L_pipe_open": 0.55}, 2e-2, "DEV CM-1657"),
+        solved("WAVE-PIPE-OPEN-LENGTH", {"v_sound": 340.0, "f": 170.0, "n_harmonic": 2},
+               ["L_pipe_open"], {"L_pipe_open": 2.0}, 1e-12, "hand open pipe"),
+        declines({"v_sound": 330.0, "n_harmonic": 1}, ["L_pipe_open"], "open pipe length without f"),
+        # The existing pipe cards' speed name `v` does not reach the length card.
+        declines({"v": 330.0, "f": 300.0, "n_harmonic": 1}, ["L_pipe_open"],
+                 "open pipe length given `v`, not v_sound"),
+        # ---- WAVE-PIPE-CLOSED-LENGTH. Informational DEV CM-1545 (parse-chained: the open
+        # pipe's second overtone is 3 x 300 = 900 Hz, the closed pipe's second overtone is
+        # n = 5) -> 0.458 m. Hand (L = n v / 4f): 340 m/s, n = 3 at 255 Hz -> 1.0 m.
+        solved("WAVE-PIPE-CLOSED-LENGTH", {"v_sound": 330.0, "f": 900.0, "n_harmonic": 5},
+               ["L_pipe_closed"], {"L_pipe_closed": 0.458}, 2e-2, "DEV CM-1545 (chained)"),
+        solved("WAVE-PIPE-CLOSED-LENGTH", {"v_sound": 340.0, "f": 255.0, "n_harmonic": 3},
+               ["L_pipe_closed"], {"L_pipe_closed": 1.0}, 1e-12, "hand closed pipe"),
+        flagged("WAVE-PIPE-CLOSED-LENGTH", {"v_sound": 340.0, "f": 255.0, "n_harmonic": 2},
+                ["L_pipe_closed"], "closed pipe with an even harmonic"),
+        # ---- WAVE-DOPPLER-PASSBY. DEV CM-1572: 250 Hz approaching, 200 Hz receding, sound
+        # 340 m/s -> 37.8 m/s. Hand (u = c (fa - fr)/(fa + fr), f = 2 fa fr/(fa + fr)):
+        # 440 and 360 Hz at 340 m/s -> 34.0 m/s, 396 Hz (396 x 340/306 = 440 checks).
+        solved("WAVE-DOPPLER-PASSBY", {"f_approach": 250.0, "f_recede": 200.0, "v_sound": 340.0},
+               ["v_passby"], {"v_passby": 37.8}, 2e-2, "DEV CM-1572"),
+        solved("WAVE-DOPPLER-PASSBY", {"f_approach": 440.0, "f_recede": 360.0, "v_sound": 340.0},
+               ["v_passby", "f_source"], {"v_passby": 34.0, "f_source": 396.0}, 1e-12,
+               "hand pass-by"),
+        # The emitted frequency needs no speed of sound: partial closure answers it alone.
+        solved("WAVE-DOPPLER-PASSBY", {"f_approach": 440.0, "f_recede": 360.0}, ["f_source"],
+               {"f_source": 396.0}, 1e-12, "pass-by emitted pitch without c"),
+        declines({"f_approach": 250.0, "v_sound": 340.0}, ["v_passby"], "pass-by with one pitch"),
+        flagged("WAVE-DOPPLER-PASSBY", {"f_approach": 200.0, "f_recede": 250.0, "v_sound": 340.0},
+                ["v_passby"], "pass-by pitches swapped"),
+        # ---- WAVE-DOPPLER-SOURCE-SPEED. DEV CM-1990: 500 Hz emitted, 475 Hz heard by a
+        # standing listener, sound 330 m/s -> line-of-sight component 17.4 m/s (receding).
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 475.0,
+                                             "v_sound": 330.0, "v_observer": 0.0},
+               ["v_source_abs"], {"v_source_abs": 17.4}, 2e-2, "DEV CM-1990"),
+        # Hand (v_s = c - f (c + v_o)/f_obs): the same case is -17.368421 m/s signed; 500 Hz
+        # heard as 544 Hz at 340 m/s -> +27.5 m/s; a listener at 10 m/s toward the source
+        # hearing 437.5 Hz from 400 Hz -> +20.0 m/s.
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 475.0,
+                                             "v_sound": 330.0, "v_observer": 0.0},
+               ["v_source"], {"v_source": -17.368421052631579}, 1e-9, "hand receding"),
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 544.0,
+                                             "v_sound": 340.0, "v_observer": 0.0},
+               ["v_source"], {"v_source": 27.5}, 1e-12, "hand approaching"),
+        solved("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 400.0, "f_observed": 437.5,
+                                             "v_sound": 340.0, "v_observer": 10.0},
+               ["v_source", "v_source_abs"], {"v_source": 20.0, "v_source_abs": 20.0}, 1e-12,
+               "hand moving listener"),
+        declines({"f_source": 500.0, "f_observed": 475.0, "v_sound": 330.0}, ["v_source"],
+                 "source speed without the listener's speed"),
+        flagged("WAVE-DOPPLER-SOURCE-SPEED", {"f_source": 500.0, "f_observed": 200.0,
+                                              "v_sound": 340.0, "v_observer": 0.0},
+                ["v_source"], "source faster than sound"),
+        # ---- WAVE-POINT-SOURCE-DISTANCE. DEV CM-1593: 3.5e4 W, average energy density
+        # 7.8e-15 J/m^3, speed 3.0e8 m/s -> 3.45e4 m. Hand (r = sqrt(P/(4 pi u v))):
+        # P = 400 pi W, u = 1/340 J/m^3, v = 340 m/s -> intensity 1 W/m^2 at exactly 10 m.
+        solved("WAVE-POINT-SOURCE-DISTANCE", {"P_source": 3.5e4, "u_avg": 7.8e-15, "v_wave": 3.0e8},
+               ["r_source"], {"r_source": 3.45e4}, 2e-2, "DEV CM-1593"),
+        solved("WAVE-POINT-SOURCE-DISTANCE", {"P_source": 400 * 3.141592653589793,
+                                              "u_avg": 1 / 340.0, "v_wave": 340.0},
+               ["r_source"], {"r_source": 10.0}, 1e-12, "hand point source"),
+        declines({"P_source": 3.5e4, "u_avg": 7.8e-15}, ["r_source"], "distance without the speed"),
+        # ---- MECH-STOPPING-FORCE. DEV CM-1634: 80 kg drops 1 m and stops in 1 cm -> 7.9e4 N.
+        # Hand (F = m g (1 + h/d)): 60 kg, 2.0 m, 0.5 m -> 60 x 9.8 x 5 = 2940 N.
+        solved("MECH-STOPPING-FORCE", {"m": 80.0, "g": 9.8, "h_fall": 1.0, "d_stop": 0.01},
+               ["F_stop"], {"F_stop": 7.9e4}, 2e-2, "DEV CM-1634"),
+        solved("MECH-STOPPING-FORCE", {"m": 60.0, "g": 9.8, "h_fall": 2.0, "d_stop": 0.5},
+               ["F_stop"], {"F_stop": 2940.0}, 1e-12, "hand stopping force"),
+        declines({"m": 80.0, "g": 9.8, "h_fall": 1.0}, ["F_stop"], "stopping force without distance"),
+        # ---- EM-IND-TOROID-GAP. DEV CE-6: 1200 turns on a ring of mean radius 10 cm, 12 cm^2
+        # section, 1 mm gap, mu_r 700 -> 1.14 H. Hand (L = mu0 N^2 A/(l_iron/mu_r + g), with
+        # mu0 = 4 pi e-7): 1000 turns, A = 2 cm^2, ring circumference 0.2 m, 2 mm gap,
+        # mu_r 1000 -> 0.11434368 H; no gap, air core, 500 turns, 1 cm^2, r = 5 cm ->
+        # mu0 N^2 A/(2 pi r) = 1.0e-4 H. (CODATA mu0 differs from 4 pi e-7 by ~1e-10.)
+        solved("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 1200, "A_core": 12e-4, "r_ring": 0.10,
+                                     "gap_width": 1e-3, "mu_r": 700}, ["L_toroid"],
+               {"L_toroid": 1.14}, 2e-2, "DEV CE-6"),
+        solved("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 1000, "A_core": 2e-4,
+                                     "r_ring": 0.1 / 3.141592653589793, "gap_width": 2e-3,
+                                     "mu_r": 1000}, ["L_toroid"],
+               {"L_toroid": 0.11434368166}, 1e-6, "hand gapped toroid"),
+        solved("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 500, "A_core": 1e-4, "r_ring": 0.05,
+                                     "gap_width": 0.0, "mu_r": 1.0}, ["L_toroid"],
+               {"L_toroid": 1.0e-4}, 1e-6, "hand air toroid"),
+        declines({"mu_0": mu0, "N_turns": 1200, "A_core": 12e-4, "r_ring": 0.10, "gap_width": 1e-3},
+                 ["L_toroid"], "toroid without mu_r"),
+        flagged("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 100, "A_core": 1e-4, "r_ring": 0.01,
+                                      "gap_width": 0.1, "mu_r": 700}, ["L_toroid"],
+                "gap longer than the ring"),
+        # ---- EM-CAP-ISOLATED-GAP-WORK. DEV CE-87: 0.2 m^2 plates, 1 cm gap doubled, charged to
+        # 1000 V, eps0 stated as 8.9e-12 -> 8.9e-5 J; with CODATA eps0 injected instead,
+        # 8.854e-5 J, still within the 2% tolerance. Hand (W = 1/2 C0 V^2 (d_f/d_i - 1)):
+        # eps0 8.85e-12, 0.01 m^2, 1 mm -> 3 mm at 100 V -> 8.85e-7 J; 2 mm -> 1 mm ->
+        # -1.10625e-7 J (the plates' attraction does the work).
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.9e-12, "A_plate": 0.2,
+                                            "d_gap_initial": 0.01, "d_gap_final": 0.02,
+                                            "V_charged": 1000.0}, ["W_gap"], {"W_gap": 8.9e-5},
+               2e-2, "DEV CE-87"),
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": eps0, "A_plate": 0.2,
+                                            "d_gap_initial": 0.01, "d_gap_final": 0.02,
+                                            "V_charged": 1000.0}, ["W_gap"], {"W_gap": 8.9e-5},
+               2e-2, "DEV CE-87 (CODATA eps0)"),
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.85e-12, "A_plate": 0.01,
+                                            "d_gap_initial": 1e-3, "d_gap_final": 3e-3,
+                                            "V_charged": 100.0}, ["W_gap"], {"W_gap": 8.85e-7},
+               1e-9, "hand widen"),
+        solved("EM-CAP-ISOLATED-GAP-WORK", {"epsilon_0": 8.85e-12, "A_plate": 0.01,
+                                            "d_gap_initial": 2e-3, "d_gap_final": 1e-3,
+                                            "V_charged": 100.0}, ["W_gap"], {"W_gap": -1.10625e-7},
+               1e-9, "hand narrow"),
+        declines({"epsilon_0": eps0, "A_plate": 0.2, "d_gap_initial": 0.01, "V_charged": 1000.0},
+                 ["W_gap"], "gap work without the final gap"),
+        # ---- EM-ELEC-SHELL-PRESSURE. DEV CE-38: 1 C on a 1 cm shell -> 3.6e16 N/m^2.
+        # Hand (sigma = Q/(4 pi R^2), p = sigma^2/(2 eps0)): 1 uC on R = 0.1 m ->
+        # sigma = 7.957747e-6 C/m^2, p = 3.576033 Pa; -1 uC gives the same outward pressure.
+        solved("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": 1.0, "R_shell": 0.01},
+               ["p_shell"], {"p_shell": 3.6e16}, 2e-2, "DEV CE-38"),
+        solved("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": 1e-6, "R_shell": 0.1},
+               ["sigma_shell", "p_shell"], {"sigma_shell": 7.957747e-6, "p_shell": 3.576033},
+               1e-6, "hand shell"),
+        solved("EM-ELEC-SHELL-PRESSURE", {"epsilon_0": eps0, "Q_shell": -1e-6, "R_shell": 0.1},
+               ["p_shell"], {"p_shell": 3.576033}, 1e-6, "hand shell, negative charge"),
+        declines({"epsilon_0": eps0, "Q_shell": 1.0}, ["p_shell"], "shell pressure without radius"),
+        # ---- No stealing: the nearest existing cards' problems route exactly as before and
+        # never even retrieve a new card.
+        unchanged("WAVE-DOPPLER", {"f_source": 150.0, "v_sound": 340.0, "v_observer": 0.0,
+                                   "v_source": 35.0}, ["f_observed"],
+                  {"f_observed": 150.0 * 340.0 / 305.0}, "one-step Doppler"),
+        unchanged("WAVE-ECHO-BEAT", {"f_source": 440.0, "v_sound": 330.0, "v_away_wall": 1.2},
+                  ["f_beat"], {"f_beat": 3.18841}, "echo beat", rel=1e-5),
+        unchanged("WAVE-STRING-FIXED", {"L_string": 2.00, "n_harmonic": 1, "f": 14.29},
+                  ["v", "lambda_"], {"v": 57.16, "lambda_": 4.0}, "string speed"),
+        unchanged("WAVE-STRING-TENSION", {"L_string": 1.0, "n_harmonic": 2, "f": 50.0,
+                                          "mu_linear": 0.015, "g": 9.8}, ["T_string"],
+                  {"T_string": 37.5}, "string tension"),
+        unchanged("WAVE-TUBE-ENERGY", {"I_wave": 9.0e-3, "v_wave": 300.0, "f": 300.0, "d_tube": 0.14},
+                  ["u_avg"], {"u_avg": 3.0e-5}, "tube energy density"),
+        unchanged("SHM-Q-ENERGY-DECAY", {"f": 440.0, "t_decay": 2.0, "energy_fraction": 0.5},
+                  ["Q_factor"], {"Q_factor": 7976.954}, "Q factor", rel=1e-6),
+        unchanged("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 200, "l_coil": 0.10, "r_coil": 0.02},
+                  ["L_self"], {"L_self": 6.316547e-4}, "solenoid", rel=1e-6),
+        unchanged("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0, "t_pulse": 1e-6},
+                  ["E_pulse"], {"E_pulse": 2.0e-6}, "line pulse energy"),
+        unchanged("EM-ELEC-SPHERE-POTENTIAL", {"k_e": CONSTANTS["k_e"], "R_sphere": 0.125,
+                                               "V_surface": 100e3}, ["Q_sphere"],
+                  {"Q_sphere": 0.125 * 100e3 / CONSTANTS["k_e"]}, "sphere charge"),
+        unchanged("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 4, "C_each": 1e-6, "V": 200},
+                  ["C_eq", "U_cap"], {"C_eq": 4e-6, "U_cap": 0.08}, "parallel caps"),
+        unchanged("EM-ELEC-IMAGE-PLANE", {"k_e": CONSTANTS["k_e"], "q_abs": 2e-6, "d_plane": 0.10},
+                  ["F"], {"F": CONSTANTS["k_e"] * 4e-12 / 0.04}, "image charge"),
+        unchanged("MECH-ENE-SPRING", {"m": 2.0, "k": 200.0, "x": 0.1}, ["v"], {"v": 1.0},
+                  "spring to KE"),
+        unchanged("MECH-KIN-1D", {"v0": 0.0, "a": 9.8, "t": 2.0}, ["v", "s"],
+                  {"v": 19.6, "s": 19.6}, "free fall kinematics"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    # The pipe problem (v, L, n -> f) is still exactly the open/closed arbitration it was,
+    # and neither length card is even considered.
+    r = run({"v": 343.0, "L": 0.5, "n_harmonic": 1}, ["f"])
+    if (r["route"] != "ambiguous_multiple_deterministic_paths"
+            or r["retrieve"]["multiple_matched"] != ["WAVE-PIPE-OPEN", "WAVE-PIPE-CLOSED"]
+            or set(r["retrieve"]["candidates_considered"]) & new_ids):
+        return False, f"pipe frequency problem routing changed: {r['route']} {r['retrieve']}"
+    return True, ("9 DEV cards (2nd pass) match DEV CM-1657/1572/1990/1593/1634, CE-6/87/38 "
+                  "and CM-1545 (parse-chained) plus hand-computed values; missing inputs "
+                  "decline; even closed-pipe n, swapped or supersonic Doppler and an oversize "
+                  "gap are flagged; Doppler, echo, string, tube, Q, solenoid, line, sphere, "
+                  "caps, image, spring, kinematics and pipe-f problems route as before")
+
+
 def odd_angle_rules():
     """Angles like 13 and 37 degrees solve, fast. Exact sin(37*pi/180) used to stall the
     solver, so MECH-KIN-PROJ and MECH-DYN-INCLINE returned no answer at those angles."""
@@ -2299,6 +2526,7 @@ if __name__ == "__main__":
     check("book-checked E&M cards", book_checked_em_cards)
     check("book-checked mechanics + wave cards", book_checked_mech_wave_cards)
     check("DEV-split cards", dev_split_cards)
+    check("DEV-split cards, second pass", dev_split_cards_2)
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
