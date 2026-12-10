@@ -1379,6 +1379,89 @@ def book_checked_cards():
                   "3.12; a two-charge parse missing q2 still declines")
 
 
+def book_checked_em_cards():
+    """Capacitor, charged-sphere and DC-Ohm cards (battery P020, P021, P023), each checked
+    against the battery's expected value AND a worked OpenStax University Physics Vol. 2
+    example, plus a missing-input decline and a no-stealing check on existing problems."""
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    ke = CONSTANTS["k_e"]
+
+    def solved(card_id, knowns, unknowns, want, rel=None, abs_tol=None, label=""):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = r["final_answer"].get(name)
+            tol = abs_tol if abs_tol is not None else rel * abs(value)
+            if got is None or abs(got - value) > tol:
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = solve_physics_problem("ci", "", knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    problems = [
+        # Battery P021: four 1 uF in parallel at 200 V -> 4 uF, 0.08 J (rel tol 0.001).
+        solved("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 4, "C_each": 1e-6, "V": 200},
+               ["C_eq", "U_cap"], {"C_eq": 4e-6, "U_cap": 0.08}, rel=1e-3, label="P021"),
+        # OpenStax Vol. 2 Example 8.9 (defibrillator): 8.00 uF at 1.00e4 V stores 4.00e2 J.
+        # https://openstax.org/books/university-physics-volume-2/pages/8-3-energy-stored-in-a-capacitor
+        solved("EM-CAP-PARALLEL-IDENTICAL", {"n_caps": 1, "C_each": 8.00e-6, "V": 1.00e4},
+               ["U_cap"], {"U_cap": 4.00e2}, abs_tol=0.5, label="OpenStax 8.9"),
+        # OpenStax Vol. 2 Example 8.5: 1.0, 5.0, 8.0 uF in parallel -> Cp = 14.0 uF. No V is
+        # given, so this goes through partial closure (C_eq does not need V).
+        # https://openstax.org/books/university-physics-volume-2/pages/8-2-capacitors-in-series-and-in-parallel
+        solved("EM-CAP-PARALLEL-THREE", {"C1": 1.0e-6, "C2": 5.0e-6, "C3": 8.0e-6},
+               ["C_eq"], {"C_eq": 14.0e-6}, abs_tol=0.05e-6, label="OpenStax 8.5"),
+        # Battery P020: soap bubble r = 1 cm at 100 V -> Q = 1.11265e-10 C (rel tol 0.005).
+        solved("EM-ELEC-SPHERE-POTENTIAL", {"k_e": ke, "R_sphere": 0.01, "V_surface": 100},
+               ["Q_sphere"], {"Q_sphere": 1.11265e-10}, rel=5e-3, label="P020"),
+        # OpenStax Vol. 2 Example 7.11 (Van de Graaff): R = 0.125 m at 100 kV -> 1.39e-6 C,
+        # held to its 3 printed significant figures.
+        # https://openstax.org/books/university-physics-volume-2/pages/7-3-calculations-of-electric-potential
+        solved("EM-ELEC-SPHERE-POTENTIAL", {"k_e": ke, "R_sphere": 0.125, "V_surface": 100e3},
+               ["Q_sphere"], {"Q_sphere": 1.39e-6}, abs_tol=0.005e-6, label="OpenStax 7.11"),
+        # Battery P023: 1.5 V drives 1.5 mA through the box on steady DC -> 1000 ohm.
+        solved("EM-CIRC-OHM-DC", {"V": 1.5, "I": 1.5e-3}, ["R_dc"], {"R_dc": 1000.0},
+               rel=1e-3, label="P023"),
+        # OpenStax Vol. 2 Example 9.8(a): 9.00 V, 3.00 mA -> R = 3.00 kOhm.
+        # https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law
+        solved("EM-CIRC-OHM-DC", {"V": 9.00, "I": 3.00e-3}, ["R_dc"], {"R_dc": 3.00e3},
+               abs_tol=5.0, label="OpenStax 9.8a"),
+        # Missing an input the asked unknown needs -> still declines, never guesses.
+        declines({"n_caps": 4, "V": 200}, ["C_eq", "U_cap"], "parallel caps without C_each"),
+        declines({"n_caps": 4, "C_each": 1e-6}, ["U_cap"], "stored energy without V"),
+        declines({"C1": 1e-6, "C2": 5e-6}, ["C_eq"], "only two of three capacitances"),
+        declines({"k_e": ke, "R_sphere": 0.01}, ["Q_sphere"], "sphere charge without V"),
+        declines({"V": 1.5}, ["R_dc"], "Ohm's law without I"),
+        # Existing problems route exactly as before: golden-set EM-004 and EM-005.
+        solved("EM-CIRC-SERIES-PARALLEL", {"R1": 4, "R2": 6, "R3": 12, "V": 12},
+               ["R_series", "R_eq", "I_total", "I_branch1", "I_branch2"],
+               {"R_eq": 60 / 11, "I_total": 2.2}, rel=1e-9, label="golden EM-004"),
+        solved("EM-CIRC-RC-CHARGE-1TAU", {"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"],
+               {"tau": 0.2}, rel=1e-9, label="golden EM-005"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    new_ids = {"EM-CAP-PARALLEL-IDENTICAL", "EM-CAP-PARALLEL-THREE",
+               "EM-ELEC-SPHERE-POTENTIAL", "EM-CIRC-OHM-DC"}
+    for kn, unk in [({"R1": 4, "R2": 6, "R3": 12, "V": 12}, ["R_eq", "I_total"]),
+                    ({"R": 2000, "C": 100e-6, "V0": 9}, ["tau", "Vc"])]:
+        seen = set(solve_physics_problem("ci", "", kn, unk)["retrieve"]["candidates_considered"])
+        if seen & new_ids:
+            return False, f"new card retrieved for an existing problem: {seen & new_ids}"
+    return True, ("parallel caps, sphere charge and DC Ohm cards match battery P020/P021/P023 "
+                  "and OpenStax 7.11, 8.5, 8.9, 9.8a; missing inputs decline; series-parallel "
+                  "and RC problems route as before")
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -1854,6 +1937,7 @@ if __name__ == "__main__":
     check("symbolic input mode", symbolic_input_mode)
     check("partial closure", partial_closure_rules)
     check("book-checked cards", book_checked_cards)
+    check("book-checked E&M cards", book_checked_em_cards)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
     check("grounding rules", grounding_rules)
