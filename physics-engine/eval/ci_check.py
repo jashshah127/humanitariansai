@@ -1990,6 +1990,18 @@ def sign_message_rules():
     return True, "V004 wording: Needs review, message names the minus sign before m1"
 
 
+def ampere_unit_rules():
+    """A current written in amperes has a unit: the capital A is not the article "a"
+    (battery P015 "I=5 A" was badged Needs review for a missing unit)."""
+    from sanity import _has_unit
+    cases = {"I=5 A": True, "a current of 5 A,": True, "5 A": True, "5 amps": True,
+             "10 V": True, "2.5 for 12": False, "5 a": False, "mass 4 and a spring": False}
+    wrong = {p: _has_unit(p) for p, want in cases.items() if _has_unit(p) != want}
+    if wrong:
+        return False, f"unit detection wrong for: {wrong}"
+    return True, "'5 A' counts as a unit; 'for', 'and', lowercase 'a' after a number still don't"
+
+
 def review_badge_rules():
     """Verified only when the checks pass AND the parse placed everything it found."""
     import json as _json
@@ -2621,7 +2633,7 @@ def grounded_parse_and_grade():
 # Physics battery cases that pass offline with correct parses (eval/battery_offline.py).
 # Exact on purpose: a regression OR an improvement fails this check, so the number here,
 # and tests/battery/OFFLINE.md, get updated on purpose.
-BATTERY_OFFLINE_PASS = 22
+BATTERY_OFFLINE_PASS = 23
 
 
 def battery_offline_rules():
@@ -2761,6 +2773,7 @@ if __name__ == "__main__":
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("physical sense rules", physical_sense_rules)
+    check("ampere counts as a unit", ampere_unit_rules)
     check("grounding rules", grounding_rules)
     check("grounding reads words and expressions", grounding_words_rules)
     check("grounding keeps written minus signs", grounding_sign_rules)

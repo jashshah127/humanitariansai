@@ -29,7 +29,7 @@ CI: `battery replays offline` in `eval/ci_check.py` checks for exactly
 `BATTERY_OFFLINE_PASS` passes and lists the failing ids. If the count changes, in either
 direction, the check fails until you update the constant and this file.
 
-## Result, 2026-12-10: 22/23 pass
+## Result, 2026-12-10: 23/23 pass (22/23 before the P015 fix below)
 
 | case | badge | values | result |
 |---|---|---|---|
@@ -47,7 +47,7 @@ direction, the check fails until you update the constant and this file.
 | P012 | verified | R_eq=5.4545, I_branch1=1.2, I_branch2=1 | pass |
 | P013 | verified | tau=0.2, Vc=5.6891 | pass |
 | P014 | verified | r=0.041759, T=1.3119e-7 | pass |
-| **P015** | **needs_review** | F=1.2 | **fail: badge downgraded** |
+| P015 | verified | F=1.2 | pass (was: needs_review, badge downgraded; fixed below) |
 | P016 | verified | EMF=0.0015708 | pass |
 | P017 | verified | t_stop=0.2449 | pass |
 | P018 | verified | v=200 | pass |
@@ -57,7 +57,7 @@ direction, the check fails until you update the constant and this file.
 | P022 | verified | f_beat=3.1884 | pass |
 | P023 | verified | R_dc=1000 | pass |
 
-### The failure, and the fix
+### The failure found, and the fix (applied)
 
 - **P015, wrong downgrade from the missing-unit sanity check.** The reason given is "no unit
   was given for I, so SI units were assumed". The source is `I=5 A`. `sanity._has_unit`
@@ -68,6 +68,9 @@ direction, the check fails until you update the constant and this file.
   fail live once cf51a31 is deployed.** Fix: in `_has_unit`, match the stop-words
   case-sensitively, or treat an uppercase single `A` after a number as a unit. Then add
   `I=5 A` to the sanity tests.
+- **Fixed on this branch:** `_has_unit` now treats a capital `A` after a number as the
+  ampere; lowercase "a", "for", "and" still don't count as units. New CI line `ampere counts as a
+  unit`; `battery replays offline` now expects 23/23.
 
 ## Alternative parses (`--alt`, not counted)
 
