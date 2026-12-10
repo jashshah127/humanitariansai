@@ -33,7 +33,7 @@ from variable_glossary import (
     inject_named_objects,
     GLOSSARY,
 )
-from grounding import check_grounding, expression_value
+from grounding import check_grounding, expression_value, unused_quantities
 
 # The problem text goes between these two lines. A student can type anything, including
 # these markers, so _fence() shortens every run of 3+ angle brackets in the text first:
@@ -374,6 +374,9 @@ def parse_problem(raw_problem, llm):
                                               "named_object": who supplied each known
         grounding   {name: entry}          -- grounding.check_grounding(): was each
                                               model-supplied value written in the text?
+        unused_given [text, ...]           -- grounding.unused_quantities(): values the
+                                              problem gives with a unit ("5.7 m/s") that
+                                              no known uses. Problem text: keep out of logs
         raw         the model's own JSON, kept for debugging
     """
     prompt = PARSE_PROMPT.format(glossary=glossary_for_prompt(), problem=_fence(raw_problem))
@@ -472,6 +475,9 @@ def parse_problem(raw_problem, llm):
     # V-05: a model-supplied number must be written in the problem. Checked against the
     # ORIGINAL text, not the fenced copy in the prompt.
     grounding = check_grounding(raw_problem, knowns, sources, provenance)
+    # The reverse check: a quantity the problem gives that the parse left out entirely
+    # (a second ball's speed) means the answer may be for a different problem.
+    unused_given = unused_quantities(raw_problem, knowns)
 
     return {
         "knowns": knowns,
@@ -487,6 +493,7 @@ def parse_problem(raw_problem, llm):
         "formula_given_as_value": formula_values,
         "provenance": provenance,
         "grounding": grounding,
+        "unused_given": unused_given,
         "notes": payload.get("notes", ""),
         "raw": payload,
     }
