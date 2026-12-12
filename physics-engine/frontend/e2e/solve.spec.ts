@@ -27,8 +27,10 @@ test.describe("mocked API", () => {
 
     const result = resultRegion(page);
     await expect(result.locator('article[data-state="verified"]')).toBeVisible();
-    await expect(result.getByText("30", { exact: true })).toBeVisible();
-    await expect(result.getByText("180", { exact: true })).toBeVisible();
+    // Each value with its unit: a bare number is an incomplete physics answer.
+    const answer = result.getByRole("list", { name: "Answer" });
+    await expect(answer).toContainText("v = 30 m/s");
+    await expect(answer).toContainText("s = 180 m");
     await expectNoA11yViolations(page);
   });
 
@@ -70,7 +72,9 @@ test.describe("full stack", () => {
     await submitProblem(page, PROBLEMS.kinematics);
     const result = resultRegion(page);
     await expect(result.locator('article[data-state="verified"]')).toBeVisible();
-    await expect(result.getByText("30", { exact: true })).toBeVisible();
-    await expect(result.getByText("180", { exact: true })).toBeVisible();
+    // Each value with its unit: a bare number is an incomplete physics answer.
+    const answer = result.getByRole("list", { name: "Answer" });
+    await expect(answer).toContainText("v = 30 m/s");
+    await expect(answer).toContainText("s = 180 m");
   });
 });

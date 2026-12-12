@@ -5,6 +5,7 @@ import {
   lastDays,
   MEANING_MAX_ROWS,
   MEANING_MIN_SIMILARITY,
+  pickDashboardStore,
   sampleDashboard,
   supabaseDashboard,
   UNTAGGED_VALUE,
@@ -213,5 +214,27 @@ describe("sampleDashboard", () => {
     const s = await sampleDashboard().summary(lastDays());
     expect(s.total).toBeGreaterThan(0);
     expect(s.untagged).toBeGreaterThan(0);
+  });
+});
+
+describe("pickDashboardStore", () => {
+  // The live dashboard once showed made-up numbers because sample data was the default.
+  it("uses the real database when nothing is set", async () => {
+    const { client, rpc } = fakeClient({ data: [{ total: 0 }] });
+    await pickDashboardStore(undefined, client).summary(RANGE);
+    await pickDashboardStore("", client).summary(RANGE);
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses sample data only when asked for by name", async () => {
+    const { client, rpc } = fakeClient({ data: [] });
+    const s = await pickDashboardStore("sample", client).summary(lastDays(3650));
+    expect(rpc).not.toHaveBeenCalled();
+    expect(s.total).toBeGreaterThan(0);
+  });
+
+  it("fails plainly, never with sample data, when the build has no Supabase settings", async () => {
+    const e = await errorFrom(pickDashboardStore(undefined, null).summary(RANGE));
+    expect(e.message).toMatch(/isn’t connected/);
   });
 });

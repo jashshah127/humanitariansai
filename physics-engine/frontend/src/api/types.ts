@@ -11,6 +11,8 @@ export interface Candidate {
   principle: string;
   applies_when: string;
   answer: AnswerMap | null;
+  /** Unit per value in `answer` ("m/s^2"). Older replies may not have it. */
+  units?: Record<string, string> | null;
 }
 
 export interface SolveRequest {
@@ -32,6 +34,8 @@ export interface SolveResponse {
   /** Debug only. Never render to students. */
   route: string;
   answer?: AnswerMap | null;
+  /** Unit per value in `answer` ("m/s^2", "ohm"); "" or "dimensionless" = none. */
+  units?: Record<string, string> | null;
   candidates?: Candidate[] | null;
   hints?: string[] | null;
   formula_used?: string | null;

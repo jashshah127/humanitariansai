@@ -113,7 +113,7 @@ export function GradeView({
               {wrongAttempts === REVEAL_AFTER_WRONG - 1 &&
                 " The correct values appear after one more try."}
             </p>
-            <Button type="button" variant="ghost" size="sm" onClick={onReveal}>
+            <Button type="button" variant="secondary" size="sm" onClick={onReveal}>
               Show the correct answer
             </Button>
           </div>

@@ -4,6 +4,26 @@
   "confidence": "high",
   "divergence": null,
   "feedback": "Not correct. Your value for a doesn't match the verified answer. Worth checking: Inconsistent sign convention across the two masses' equations.",
+  "grounding": {
+    "G": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "g": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "m1": {
+      "basis": "text",
+      "origin": "model",
+      "status": "grounded"
+    },
+    "m2": {
+      "basis": "text",
+      "origin": "model",
+      "status": "grounded"
+    }
+  },
   "misconception": null,
   "missing": [],
   "per_quantity": {

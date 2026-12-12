@@ -60,10 +60,21 @@ export async function mockApi(page: Page, apiPath: "/solve" | "/parse" | "/grade
 const requireCjs = createRequire(import.meta.url);
 const AXE_PATH = requireCjs.resolve("axe-core/axe.min.js");
 
+/**
+ * Waits until every CSS animation and transition on the page has finished. A result card
+ * fades in from transparent: measured mid-fade, its grey text reads as failing contrast.
+ */
+export async function waitForAnimations(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  );
+}
+
 /** Fails the test if axe finds WCAG 2 A/AA problems on the page as it is now. */
 export async function expectNoA11yViolations(page: Page) {
   // axe reads page structure, so one engine is enough; it also crashed Firefox once.
   if (test.info().project.name !== "chromium") return;
+  await waitForAnimations(page);
   await page.addScriptTag({ path: AXE_PATH });
   const violations = await page.evaluate(async () => {
     const axe = (window as unknown as { axe: { run: (o: unknown) => Promise<AxeResult> } }).axe;

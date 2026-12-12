@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, within } from "@testing-library/react";
 import type { SolveResponse } from "../../api/types.ts";
-import { ResultPanel } from "./ResultPanel.tsx";
+import { ResultPanel, UNVERIFIED_LABEL } from "./ResultPanel.tsx";
 
 // Real engine output for the golden-set projectile (25 m/s at 40°).
 const projectile: SolveResponse = {
@@ -77,6 +77,18 @@ describe("ResultPanel notices", () => {
       hints: null,
     });
     expect(view.getByText(/outside what the engine can check/)).toBeInTheDocument();
+  });
+
+  it("never tells the student there is AI reasoning when no answer is shown", () => {
+    const view = article({
+      ...tutor,
+      verification: "unverified",
+      badge: "Unverified - AI reasoning, not symbolically checked",
+      needs_llm_completion: true,
+      hints: null,
+    });
+    expect(view.getByText(UNVERIFIED_LABEL)).toBeInTheDocument();
+    expect(view.queryByText(/AI reasoning/)).toBeNull();
   });
 
   it("does not show that notice on needs_review (the candidate list explains it)", () => {

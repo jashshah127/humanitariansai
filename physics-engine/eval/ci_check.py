@@ -1831,6 +1831,41 @@ def benchmark_scoring_rules():
     return True, "cm/% converted to SI; wrong answers still wrong; degrees readable"
 
 
+def answers_carry_units():
+    """Every answer value reaches the student with its unit: every card declares a unit for
+    everything it solves for, and /solve sends them beside the answer (and per candidate).
+    A bare "180" could be metres or seconds, so a missing unit is an incomplete answer."""
+    import json as _json
+    from formula_kb import ALL_CARDS
+    from physics_mode import PhysicsEngineMode
+
+    missing = [f"{c.id}.{v}" for c in ALL_CARDS for v in c.solves_for if v not in c.output_units]
+    if missing:
+        return False, f"cards with no unit declared for: {', '.join(missing)}"
+
+    CAR = ("A car starts from rest and accelerates uniformly at 2.5 m/s^2 for 12 s. "
+           "Find its final speed and the distance travelled.")
+
+    def run(knowns, unknowns, render="solve"):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(CAR, "u1", render=render)
+
+    car = {"v0": {"value": 0, "source": "starts from rest"},
+           "a": {"value": 2.5, "source": "accelerates uniformly at 2.5 m/s^2"},
+           "t": {"value": 12, "source": "for 12 s"}}
+    cases = {}
+    r = run(car, ["v", "s"])
+    cases["verified answer carries a unit per value"] = (
+        (sorted(r.answer), r.units), (["s", "v"], {"s": "m", "v": "m/s"}))
+    cases["  ...and it is in the JSON the browser gets"] = ("units" in r.to_dict(), True)
+    t = run(car, ["v", "s"], render="tutor")
+    cases["hints send no units (no answer to attach them to)"] = ((t.answer, t.units), (None, None))
+    bad = [n for n, (got, want) in cases.items() if got != want]
+    if bad:
+        return False, "; ".join(f"{n}: got {cases[n][0]!r}" for n in bad)
+    return True, f"all {len(ALL_CARDS)} cards declare units for every output; /solve sends them"
+
+
 def phase1_end_to_end():
     out = subprocess.run([sys.executable, os.path.join(HERE, "demo_phase1.py")],
                          capture_output=True, text=True)
@@ -1850,6 +1885,7 @@ if __name__ == "__main__":
     print("\nPhase 1 invariants")
     check("end-to-end from raw text", phase1_end_to_end)
     check("unit/dimension consistency", units_consistent)
+    check("answers carry units", answers_carry_units)
     check("symbolic coverage", symbolic_coverage)
     check("symbolic input mode", symbolic_input_mode)
     check("partial closure", partial_closure_rules)

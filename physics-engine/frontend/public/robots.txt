@@ -3,4 +3,4 @@
 User-agent: *
 Disallow: /app
 
-Sitemap: https://physics-engine-2inp.onrender.com/sitemap.xml
+Sitemap: https://physics-engine-hr0x.onrender.com/sitemap.xml

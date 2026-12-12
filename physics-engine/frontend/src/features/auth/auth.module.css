@@ -62,6 +62,16 @@
   margin: var(--space-6) 0 0;
   font-size: var(--text-sm);
 }
+/* Every text link on the sign-in pages: brand colour, not the browser's default blue.
+   ButtonLinks (data-variant) keep their own colours. */
+.page a:not(.brand a):not([data-variant]) {
+  color: var(--color-brand);
+}
+.page a:not(.brand a):not([data-variant]):focus-visible {
+  outline: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
 .devNote {
   margin: var(--space-4) 0 0;
   font-family: var(--font-mono);

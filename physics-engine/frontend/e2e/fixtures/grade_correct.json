@@ -4,6 +4,26 @@
   "confidence": "high",
   "divergence": null,
   "feedback": "Correct. Solved using Atwood machine; every value matches a symbolically verified reference.",
+  "grounding": {
+    "G": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "g": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "m1": {
+      "basis": "text",
+      "origin": "model",
+      "status": "grounded"
+    },
+    "m2": {
+      "basis": "text",
+      "origin": "model",
+      "status": "grounded"
+    }
+  },
   "misconception": null,
   "missing": [],
   "per_quantity": {

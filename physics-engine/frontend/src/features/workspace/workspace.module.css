@@ -159,15 +159,27 @@
 
 .account {
   display: flex;
+  flex-wrap: wrap; /* admins have four controls plus the email: they must wrap on a phone */
   justify-content: flex-end;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   margin-bottom: var(--space-4);
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
 .accountEmail {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+/* Phone: the email gets its own line above the buttons, instead of being squeezed beside them. */
+@media (max-width: 32rem) {
+  .account {
+    justify-content: flex-start;
+  }
+  .accountEmail {
+    order: -1;
+    flex-basis: 100%;
+  }
 }
 /* ---- Empty state (before the first result) ---- */
 .empty {

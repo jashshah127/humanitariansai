@@ -79,7 +79,7 @@ export function StudentAnswerForm({
           <p className={styles.givenText}>
             The engine read: <GivenList given={given} />
           </p>
-          <Button type="button" variant="ghost" size="sm" onClick={onReread} disabled={busy}>
+          <Button type="button" variant="secondary" size="sm" onClick={onReread} disabled={busy}>
             Read the problem again
           </Button>
         </div>
