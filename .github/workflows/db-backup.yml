@@ -1,0 +1,110 @@
+name: db-backup
+
+# Daily encrypted backup of the Supabase database, with a restore test.
+#
+# Each run: (1) dumps the database with a read-only login, (2) restores the dump into a clean
+# throwaway Postgres and compares row counts with the live database, (3) encrypts the dump with
+# BACKUP_PASSPHRASE and checks that it decrypts, (4) keeps the encrypted file for 30 days.
+# 30 days is deliberately shorter than the 90-day retention for saved problems.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_PASSWORD  password of the read-only backup login (the password only, nothing else)
+#   BACKUP_PASSPHRASE     passphrase that encrypts the dump; keep a private copy, without it a backup cannot be opened
+# The host, port and login name below are not secret.
+#
+# A failed run (dump, restore test or row-count mismatch) makes GitHub email whoever last edited
+# the schedule. Scheduled runs are best effort: GitHub may delay them.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"          # every day at 05:17 UTC (about midnight in Boston)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Back up and test the restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      DB_CONN: "host=aws-1-ca-central-1.pooler.supabase.com port=5432 dbname=postgres user=backup_job.dczghlddkshtqrpuunld sslmode=require"
+      PG_IMAGE: postgres:17
+      VECTOR_IMAGE: pgvector/pgvector:pg17
+    steps:
+      - name: Check the secrets
+        run: |
+          test -n "$SUPABASE_DB_PASSWORD" || { echo "SUPABASE_DB_PASSWORD is not set"; exit 1; }
+          test -n "$BACKUP_PASSPHRASE" || { echo "BACKUP_PASSPHRASE is not set"; exit 1; }
+          # remove stray spaces and line breaks that a copy and paste can add
+          PW=$(printf '%s' "$SUPABASE_DB_PASSWORD" | tr -d '[:space:]')
+          echo "::add-mask::$PW"
+          echo "PGPASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "Password length: ${#PW}"
+
+      - name: Check the connection
+        run: docker run --rm -e PGPASSWORD "$PG_IMAGE" psql "$DB_CONN" -At -c "select current_user"
+
+      - name: Dump the database
+        run: |
+          docker run --rm -e PGPASSWORD "$PG_IMAGE" pg_dump "$DB_CONN" -Fc --no-owner --no-privileges > backup.dump
+          ls -l backup.dump
+
+      - name: Restore into a clean database
+        run: |
+          docker run -d --name restore -e POSTGRES_PASSWORD=ci-test-only "$VECTOR_IMAGE"
+          # the image starts a temporary server first, so wait for the second "ready" message
+          for i in $(seq 1 60); do
+            n=$(docker logs restore 2>&1 | grep -c "database system is ready to accept connections" || true)
+            [ "$n" -ge 2 ] && break
+            sleep 2
+          done
+          docker exec restore psql -U postgres -c "create database restore_test;"
+          docker exec restore psql -U postgres -d restore_test -c "create role anon nologin; create role authenticated nologin; create role service_role nologin;"
+          docker exec -i restore pg_restore -U postgres -d restore_test --no-owner --no-privileges < backup.dump 2> restore-errors.txt || true
+          # Supabase-only parts (pg_cron, vault) cannot restore into a plain Postgres. Anything else is a failure.
+          grep "Command was:" restore-errors.txt | grep -v -E "pg_cron|supabase_vault|vault\.|cron\.|CREATE SCHEMA extensions" > unexpected-errors.txt || true
+          if [ -s unexpected-errors.txt ]; then
+            echo "Unexpected restore errors:"
+            cat unexpected-errors.txt
+            exit 1
+          fi
+          echo "Restore finished with only the expected Supabase-only errors."
+
+      - name: Compare row counts with the live database
+        run: |
+          Q=$(docker run --rm -e PGPASSWORD "$PG_IMAGE" psql "$DB_CONN" -At -c "select string_agg(format('select %L as t, count(*) as n from public.%I', table_name, table_name), ' union all ' order by table_name) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
+          test -n "$Q" || { echo "No public tables found"; exit 1; }
+          docker run --rm -e PGPASSWORD "$PG_IMAGE" psql "$DB_CONN" -At -c "$Q order by 1" > source-counts.txt
+          docker exec restore psql -U postgres -d restore_test -At -c "$Q order by 1" > restored-counts.txt
+          echo "Row counts in the live database:"
+          cat source-counts.txt
+          diff source-counts.txt restored-counts.txt
+          echo "Row counts match."
+
+      - name: Encrypt the backup and check it opens
+        run: |
+          FILE="db-backup-$(date -u +%Y-%m-%d).dump.gpg"
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 -o "$FILE" backup.dump
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt "$FILE" | cmp - backup.dump
+          rm -f backup.dump
+          ls -l "$FILE"
+
+      - name: Keep the encrypted backup for 30 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: db-backup-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Remove the test database container
+        if: always()
+        run: docker rm -f restore || true
