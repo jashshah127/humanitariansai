@@ -67,6 +67,11 @@ _ROUTE_MAP = {
 }
 
 
+def _units_for(card, answer):
+    """{name: unit} for every value in `answer`, from the card's declared output units."""
+    return {name: card.output_units.get(name, "") for name in (answer or {})}
+
+
 @dataclass
 class PhysicsModeResponse:
     """The contract between this engine and Medhavy's UI.
@@ -78,6 +83,10 @@ class PhysicsModeResponse:
     badge: str
     needs_llm_completion: bool
     answer: Optional[dict] = None
+    # The card's unit for each value in `answer` ("m/s", "m/s^2", "ohm"...). A number
+    # without its unit is an incomplete physics answer, so the UI prints these beside it.
+    # "" or "dimensionless" = no unit. Each candidate carries its own "units" the same way.
+    units: Optional[dict] = None
     candidates: Optional[list] = None
     hints: Optional[list] = None
     explanation: str = ""
@@ -326,6 +335,7 @@ class PhysicsEngineMode:
             resp = PhysicsModeResponse(
                 verification=status, badge=badge, needs_llm_completion=needs_llm,
                 answer=solution["final_answer"],
+                units=_units_for(card, solution["final_answer"]),
                 explanation=(_explain(card, solution) if not reasons else
                              _explain(card, solution) + " Not marked verified because "
                              + "; and ".join(reasons) + "."),
@@ -342,6 +352,7 @@ class PhysicsEngineMode:
             if render == "tutor":
                 resp.hints = _hint_ladder(card, solution, parsed)
                 resp.answer = None  # tutor mode withholds the answer on purpose
+                resp.units = None
                 resp.formula_latex = []  # the equations would give the hints away
                 resp.general_answer_latex = None
                 resp.card_id = None  # the card id names the principle, which is hint 2
@@ -358,6 +369,7 @@ class PhysicsEngineMode:
                     "principle": _CARDS_BY_ID[c["card_id"]].name,
                     "applies_when": _CARDS_BY_ID[c["card_id"]].applicability,
                     "answer": c["final_answer"],
+                    "units": _units_for(_CARDS_BY_ID[c["card_id"]], c["final_answer"]),
                 } for c in cands],
                 explanation=("More than one physical principle fits what was given, and they "
                              "disagree. Each result below is computed correctly; choosing "

@@ -540,11 +540,28 @@ export function sampleDashboard(
   };
 }
 
+/** No Supabase settings in this build: every call fails with a plain message. */
+function unavailableDashboard(): DashboardStore {
+  const fail = () =>
+    Promise.reject(new DashboardError("failed", "The dashboard isn’t connected to a database."));
+  return { summary: fail, breakdown: fail, mostAskedByCard: fail, mostAskedByMeaning: fail };
+}
+
 /**
- * The store the app uses. Same switch as the problem history (both read problems_log):
- * sample data until VITE_HISTORY_SOURCE=supabase is set at build time.
+ * Which store the app uses: the same rule as pickProblemLogStore. The REAL database is the
+ * default; sample data only when VITE_HISTORY_SOURCE=sample is set on purpose.
+ * It used to be the other way round here, so the live dashboard showed made-up numbers
+ * (with no "sample data" note, because that note follows the problem-log store).
  */
-export const dashboardStore: DashboardStore =
-  import.meta.env.VITE_HISTORY_SOURCE === "supabase" && supabase
-    ? supabaseDashboard(supabase)
-    : sampleDashboard();
+export function pickDashboardStore(
+  source: string | undefined,
+  client: SupabaseClient | null,
+): DashboardStore {
+  if (source === "sample") return sampleDashboard();
+  return client ? supabaseDashboard(client) : unavailableDashboard();
+}
+
+export const dashboardStore: DashboardStore = pickDashboardStore(
+  import.meta.env.VITE_HISTORY_SOURCE,
+  supabase,
+);

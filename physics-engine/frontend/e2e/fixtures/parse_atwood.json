@@ -20,6 +20,26 @@
     }
   ],
   "gradable": true,
+  "grounding": {
+    "G": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "g": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "m1": {
+      "basis": "source",
+      "origin": "model",
+      "status": "grounded"
+    },
+    "m2": {
+      "basis": "source",
+      "origin": "model",
+      "status": "grounded"
+    }
+  },
   "parsed": {
     "knowns": {
       "G": 6.6743e-11,

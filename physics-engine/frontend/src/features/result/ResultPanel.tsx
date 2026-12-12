@@ -27,6 +27,13 @@ export interface ResultPanelProps {
  * per-mode views -- so there is no code path that shows an answer without it.
  * `route` is never rendered (contract: debug only).
  */
+/**
+ * The engine's Unverified badge says "AI reasoning, not symbolically checked": right for
+ * Medhavy, which writes an AI answer under it, wrong here, where no answer is shown at all.
+ * So this app words it for what the student actually sees. The engine is left as it is.
+ */
+export const UNVERIFIED_LABEL = "Unverified - not covered by the formula library yet";
+
 export function ResultPanel({
   data,
   busy = false,
@@ -46,7 +53,10 @@ export function ResultPanel({
   return (
     <Card>
       <article className={styles.result} data-state={state} aria-busy={busy}>
-        <VerificationBadge state={data.verification} label={data.badge} />
+        <VerificationBadge
+          state={data.verification}
+          label={state === "unverified" ? UNVERIFIED_LABEL : data.badge}
+        />
 
         {/* needs_review also sets needs_llm_completion, but the candidate list
             explains that case better than a generic notice would. */}
@@ -62,7 +72,9 @@ export function ResultPanel({
             its unit, or start from one of the examples above.
           </p>
         )}
-        {answer && <AnswerList answer={answer} latex={data.general_answer_latex} />}
+        {answer && (
+          <AnswerList answer={answer} latex={data.general_answer_latex} units={data.units} />
+        )}
 
         {/* Draws nothing unless the answer is verified and a diagram exists for its card. */}
         {answer && <Visualization data={data} />}

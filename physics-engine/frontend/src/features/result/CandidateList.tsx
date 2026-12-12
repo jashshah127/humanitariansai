@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { Candidate } from "../../api/types.ts";
 import { formatValue } from "../../utils/format.ts";
+import { unitSuffix } from "../../utils/units.ts";
 import styles from "./result.module.css";
 
 // Contract: show every candidate with its "applies when". Never pick one for the student.
@@ -23,7 +24,7 @@ export function CandidateList({ candidates }: { candidates: Candidate[] }) {
               <p className={styles.candidateMeta}>
                 Gives:{" "}
                 {Object.entries(c.answer)
-                  .map(([k, v]) => `${k} = ${formatValue(v)}`)
+                  .map(([k, v]) => `${k} = ${formatValue(v)}${unitSuffix(v, c.units?.[k])}`)
                   .join(", ")}
               </p>
             )}

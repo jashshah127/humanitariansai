@@ -8,13 +8,21 @@
   "formula_latex": [],
   "formula_used": null,
   "general_answer_latex": null,
+  "grounding": {
+    "m": {
+      "basis": "source",
+      "origin": "model",
+      "status": "grounded"
+    }
+  },
   "hints": null,
   "knowns": null,
-  "latency_ms": 0.302100001135841,
+  "latency_ms": 0.6501199999959795,
   "needs_llm_completion": true,
   "route": "no_deterministic_path",
   "sources": {
     "m": "0.2 kg"
   },
+  "units": null,
   "verification": "unverified"
 }

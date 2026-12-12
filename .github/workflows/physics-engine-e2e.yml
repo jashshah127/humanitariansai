@@ -7,6 +7,11 @@ on:
     branches: [main]
     paths: ["physics-engine/**", ".github/workflows/physics-engine-e2e.yml"]
   workflow_dispatch:
+    inputs:
+      update_screenshots:
+        description: "Update saved screenshots (visual regression): makes new ones and uploads them, nothing else"
+        type: boolean
+        default: false
 
 concurrency:
   group: physics-engine-e2e-${{ github.ref }}
@@ -48,11 +53,31 @@ jobs:
           npx playwright install --with-deps chromium firefox webkit
 
       - name: Run E2E tests
+        if: ${{ !inputs.update_screenshots }}
         working-directory: physics-engine/frontend
         env:
           E2E_SUPABASE_CMD: supabase
           E2E_PYTHON: python
         run: npx playwright test
+
+      # Manual run only. Makes the visual-regression screenshots on Linux and uploads them;
+      # commits nothing. Download "visual-screenshots", look at every image, then commit them
+      # into physics-engine/frontend/e2e/__screenshots__/.
+      - name: Make saved screenshots
+        if: ${{ inputs.update_screenshots }}
+        working-directory: physics-engine/frontend
+        env:
+          E2E_SUPABASE_CMD: supabase
+          E2E_PYTHON: python
+          E2E_VISUAL_UPDATE: "1"
+        run: npx playwright test --project=visual --update-snapshots=all
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.update_screenshots }}
+        with:
+          name: visual-screenshots
+          path: physics-engine/frontend/e2e/__screenshots__
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         if: failure()

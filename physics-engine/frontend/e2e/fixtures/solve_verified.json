@@ -14,19 +14,47 @@
     "s": "s = \\frac{t \\left(a t + 2 v_{0}\\right)}{2}",
     "v": "v = a t + v_{0}"
   },
+  "grounding": {
+    "G": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "a": {
+      "basis": "source",
+      "origin": "model",
+      "status": "grounded"
+    },
+    "g": {
+      "origin": "constant",
+      "status": "exempt"
+    },
+    "t": {
+      "basis": "source",
+      "origin": "model",
+      "status": "grounded"
+    },
+    "v0": {
+      "origin": "named_object",
+      "status": "exempt"
+    }
+  },
   "hints": null,
   "knowns": {
     "a": 2.5,
     "t": 12.0,
     "v0": 0.0
   },
-  "latency_ms": 185.44969998765737,
+  "latency_ms": 141.41766599999528,
   "needs_llm_completion": false,
   "route": "deterministic_script",
   "sources": {
     "a": "2.5 m/s^2",
     "t": "for 12 s",
     "v0": "from rest"
+  },
+  "units": {
+    "s": "m",
+    "v": "m/s"
   },
   "verification": "verified"
 }
