@@ -2826,6 +2826,23 @@ def grounding_speed():
     return True, f"100,000-character inputs grounded in at most {max(times.values()):.3f} s each"
 
 
+def parse_prompt_names_unknowns():
+    """Battery P017's alternative parse asked for `t1` (the problem's own letter), and no
+    card answers t1. Renaming t1 after the fact would be a guess (OFFLINE.md), so the
+    prompt asks for the glossary name of the asked quantity instead."""
+    from parse import StubLLM, parse_problem
+    stub = StubLLM({"incline": {"knowns": {"v0": 2, "theta_deg": 30}, "unknowns": ["t_stop"],
+                                "topic_hint": "Mechanics"}})
+    parse_problem("A block slides up a 30 degree incline at 2 m/s. Find t1, the time "
+                  "to reach its highest point.", stub)
+    prompt = stub.calls[0]
+    need = ["Unknowns use the names above too", "t_stop, not t1", "t_stop (s) - time for a block"]
+    missing = [n for n in need if n not in prompt]
+    if missing:
+        return False, f"parse prompt lacks {missing}"
+    return True, "prompt tells the model to name the asked quantity from the glossary (t_stop, not t1)"
+
+
 def parse_prompt_fenced():
     """The problem goes between markers the student's text can't fake, with an instruction
     to treat it as data; the stub (and so CI) still finds it."""
@@ -3315,6 +3332,7 @@ if __name__ == "__main__":
     check("sign message names the quantity", sign_message_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
+    check("parse prompt names asked quantities", parse_prompt_names_unknowns)
     check("grounded solve badges", grounded_solve_badges)
     check("benchmark scoring units", benchmark_scoring_rules)
     check("benchmark reads DEV units", benchmark_dev_units)
