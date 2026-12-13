@@ -55,3 +55,19 @@ this run. Replaying the same saved replies through 62 cards changes nothing (Ver
 16 + 1, Needs review 11, declined 55): the replies were written before those cards' names
 were in the prompt's glossary, so they never use them. Only a fresh parse can show whether
 the new cards are reached. Hand parses: 35/83 (not an accuracy number).
+
+## Fresh parses of the six pass-4 problems (current prompt, 6 model calls)
+
+Same model, today's prompt and glossary (which now include the pass-4 card names):
+
+| ID | Outcome | Matches the key | Why not Verified |
+|---|---|---|---|
+| CE-265 | Verified | yes | — |
+| CM-1600 | Needs review | yes | the beat-counting time was taken from words, not a written number |
+| CE-23 | Needs review | yes | the two coil angles were taken from words |
+| CE-519 | Needs review | yes | a pulse amplitude the formula does not need was flagged by `card used every parsed value`. The pulse really is irrelevant here, so this is a false alarm of that rule |
+| CM-1573 | declined | — | the parse gave no mode number for the clamped rod |
+| CE-30 | declined | — | the parse gave no charge-to-plane distance for the plane card |
+
+Four of six now reach their card, and all four answers are right. One is Verified; three go to
+Needs review for the reasons shown.
