@@ -1212,9 +1212,10 @@ def _em023_eqs(k):
     # sigma(rho) = -q d / (2 pi (rho^2 + d^2)^(3/2)), so at the foot of the perpendicular
     # sigma = -q / (2 pi d^2), and in total it holds exactly -q (every field line from q
     # ends on the plane). The total needs no distance: partial closure answers it alone.
+    # Product form for sigma, so d_plane = 0 has no solution (declines) instead of infinity.
     Qi, sig = S('Q_induced_plane'), S('sigma_foot_plane')
     return _subs_inputs(k, ('q_near_plane', 'd_plane'), lambda q, d: [
-        sp.Eq(Qi, -q), sp.Eq(sig, -q / (2 * sp.pi * d**2))])
+        sp.Eq(Qi, -q), sp.Eq(2 * sp.pi * d**2 * sig, -q)])
 
 
 def _em023_verify(knowns, solved):
