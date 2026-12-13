@@ -58,7 +58,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eng
 # engine/ imports -- must come AFTER the sys.path insert above.
 from parse import GeminiLLM, ClaudeLLM, OllamaLLM, FallbackLLM, StubLLM, parse_problem
 from physics_mode import (PhysicsEngineMode, grounding_blockers, card_unused_knowns,
-                          card_unused_text)
+                          card_unused_text, chain_reason)
 from pipeline import solve_physics_problem
 from grade_mode import grade, GradeResult, Assessment
 from grounding import (check_grounding, engine_provenance, reason_text, unused_quantities,
@@ -343,6 +343,9 @@ _NOT_GRADABLE = {
     "ungrounded": "The engine won't grade this problem because {reason}.",
     # Filled in with grounding.unused_reason(), which names the value left out.
     "unused": "The engine won't grade this problem because {reason}.",
+    # Filled in with physics_mode.chain_reason(), which names both cards and the value
+    # one handed to the other: a two-step answer is never Verified, so never graded.
+    "chain": "The engine won't grade this problem because {reason}.",
     # The three below are filled in with physics_mode.card_unused_text(),
     # grounding.question_reason() and grounding.ratio_reason().
     "card_unused": "The engine won't grade this problem because {reason}.",
@@ -425,6 +428,11 @@ def api_parse(body):
         return no("no_card")
     if solution["status"] != "solved":
         return no("unverified")
+    chained = chain_reason(solution)
+    if chained:
+        # Answered in two steps: shown under Needs review in /solve, so no reference to
+        # grade against.
+        return no("chain", _NOT_GRADABLE["chain"].format(reason=chained))
     if (parsed.get("normalization") or {}).get("unrecognized"):
         # The parse found quantities it could not place, so the engine's answer may be for
         # a different problem; grading a student against it could mark them wrong unfairly.
@@ -546,7 +554,13 @@ def api_grade(body):
     # the grounding worked out here, never from anything else the browser sent.
     setup = (_setup_reasons(solution, parsed["knowns"], parsed["unknowns"], grounding, query)
              if single else [])
-    if blockers:
+    # A two-step answer: the same refusal as /parse, worked out from this solve.
+    chained = chain_reason(solution) if solution is not None else None
+    if chained:
+        r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
+                        feedback=_NOT_GRADABLE["chain"].format(reason=chained),
+                        confidence="none")
+    elif blockers:
         r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
                         feedback=_ungrounded_reason(blockers, grounding), confidence="none")
     elif unused:

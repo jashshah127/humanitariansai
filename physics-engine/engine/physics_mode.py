@@ -32,7 +32,7 @@ from typing import Optional
 import sympy as sp
 
 from parse import parse_problem, ParseError
-from pipeline import solve_physics_problem,symbolic_latex
+from pipeline import solve_physics_problem, symbolic_latex, intermediate_text
 from event_log import EventLog
 import sanity
 from formula_kb import ALL_CARDS
@@ -173,6 +173,13 @@ def _hint_ladder(card, solution, parse_result):
     ladder = [
         f"Start by listing what you're given and what you're solving for. "
         f"Given: {knowns}. Find: {unknowns}.",
+    ]
+    for st in chain_steps(solution)[:-1]:
+        # A two-step chain: the first step comes first, and says what it hands on.
+        needed = ", ".join(f"${_tex_name(n)}$" for n in st["passes_on"])
+        ladder.append(f"This takes two steps. First find {needed} using "
+                      f"{_CARDS_BY_ID[st['card_id']].name}.")
+    ladder += [
         f"This is {_article(card.subtopic)} {card.subtopic.lower()} problem. "
         f"The principle that applies here: {card.name}.",
         f"Check the conditions before using it -- {card.applicability}",
@@ -209,16 +216,38 @@ def _explain(card, solution):
 
 def _cards_behind(solution):
     """The card(s) an answer came from: the matched card, or on the ambiguous route every
-    candidate card. None on the no-card route."""
+    candidate card. None on the no-card route. A two-step chain counts both of its cards
+    (the first step's inputs were used too)."""
     retrieve = solution.get("retrieve") or {}
     route = solution.get("route")
     if route == "deterministic_script":
-        ids = [retrieve.get("matched")]
+        ids = retrieve.get("chain") or [retrieve.get("matched")]
     elif route == "ambiguous_multiple_deterministic_paths":
-        ids = retrieve.get("multiple_matched") or []
+        ids = (retrieve.get("multiple_matched") or []) + (retrieve.get("chain_cards") or [])
     else:
         ids = []
-    return [_CARDS_BY_ID[i] for i in ids if i in _CARDS_BY_ID]
+    return [_CARDS_BY_ID[i] for i in dict.fromkeys(ids) if i in _CARDS_BY_ID]
+
+
+def chain_steps(solution):
+    """The two steps of an answer reached through a chain (pipeline.find_chains), or []."""
+    if (solution or {}).get("route") != "deterministic_script":
+        return []
+    return ((solution.get("solve") or {}).get("two_step_chain")) or []
+
+
+def chain_reason(solution):
+    """Why an answer reached in two steps is never Verified, naming both cards and the
+    value handed from one to the other; None for a one-card answer. Names and numbers
+    only, no problem text."""
+    steps = chain_steps(solution)
+    if not steps:
+        return None
+    names = ", then ".join(st["card_name"] for st in steps)
+    handed = intermediate_text(steps)
+    plural = " and " in handed
+    return (f"it was answered in two steps ({names}); check the intermediate "
+            f"value{'s' if plural else ''} {handed}")
 
 
 def grounding_blockers(solution, grounding):
@@ -260,10 +289,13 @@ def card_unused_knowns(solution, knowns, grounding, unrecognized=()):
     if card is None or question_confirms(solution.get("raw_problem"),
                                          (solution.get("parse") or {}).get("unknowns")):
         return []
+    # A two-step chain takes the inputs of both its cards.
+    cards = _cards_behind(solution)
+    takes = [n for c in cards for n in c.required_knowns]
     skip = set(unrecognized or ())
-    if card.topic == "Mechanics" and not any(_unit(n) == "kg" for n in card.required_knowns):
+    if all(c.topic == "Mechanics" for c in cards) and not any(_unit(n) == "kg" for n in takes):
         skip |= {n for n in (knowns or {}) if _unit(n) == "kg"}
-    return card_unused_names(knowns, grounding, card.required_knowns, skip)
+    return card_unused_names(knowns, grounding, takes, skip)
 
 
 def _unit(name):
@@ -296,19 +328,25 @@ def review_reasons(solution, parsed):
        (grounding.question_mismatch): "energy" asked, an inductance (H) solved for.
     7. The problem states a ratio no parsed known uses (grounding.unused_ratios): a √3/2
        frequency ratio left out, so the critical-damping card answered.
+    8. The answer took two cards, one handing a value to the other (pipeline.find_chains).
+       Each step is checked, but whether that intermediate value is the one the problem
+       means is not, so a chained answer is never Verified (chain_reason).
     """
     reasons = []
     if solution.get("status") != "solved":
         reasons.append("the engine's own checks did not all pass")
+    chained = chain_reason(solution)
+    if chained:
+        reasons.append(chained)
     unrecognized = (parsed.get("normalization") or {}).get("unrecognized") or []
     if unrecognized:
         reasons.append("the problem mentions quantities the engine could not place: "
                        + ", ".join(str(u) for u in unrecognized))
     # 3. The problem doesn't make physical sense, or a number came without its unit
-    #    (sanity.py; battery V003, V004, V005, V012).
-    card = _CARDS_BY_ID.get((solution.get("retrieve") or {}).get("matched"))
-    if card is not None:
-        reasons += sanity.problems(card, parsed, solution.get("final_answer"))
+    #    (sanity.py; battery V003, V004, V005, V012). Every card of a chain is checked.
+    for card in _cards_behind(solution):
+        reasons += [r for r in sanity.problems(card, parsed, solution.get("final_answer"))
+                    if r not in reasons]
     blockers = grounding_blockers(solution, parsed.get("grounding"))
     if blockers:
         reasons.append(reason_text(blockers, parsed.get("grounding")))
@@ -391,6 +429,8 @@ class PhysicsEngineMode:
         # ---- Render
         if route == "deterministic_script":
             card = _CARDS_BY_ID[solution["retrieve"]["matched"]]
+            # A two-step chain: both cards, first step first.
+            cards = _cards_behind(solution)
             self.log.emit("solution.verified_pair", problem_id=problem_id, card_id=card.id)
             resp = PhysicsModeResponse(
                 verification=status, badge=badge, needs_llm_completion=needs_llm,
@@ -398,14 +438,15 @@ class PhysicsEngineMode:
                 explanation=(_explain(card, solution) if not reasons else
                              _explain(card, solution) + " Not marked verified because "
                              + "; and ".join(reasons) + "."),
-                formula_used=card.name,
+                formula_used=", then ".join(c.name for c in cards),
                 assumptions=solution["plan"]["assumptions"],
                 sources=parsed["sources"],
                 grounding=grounding,
-                formula_latex=symbolic_latex(card),
+                formula_latex=[t for c in cards for t in symbolic_latex(c)],
                 general_answer_latex=solution["solve"].get("symbolic_answer_latex") or None,
-                card_id=card.id, knowns=_json_knowns({k: parsed["knowns"][k] for k in card.required_knowns
-                                      if k in parsed["knowns"]}),
+                card_id=card.id, knowns=_json_knowns({k: parsed["knowns"][k] for c in cards
+                                                      for k in c.required_knowns
+                                                      if k in parsed["knowns"]}),
                 route=route, latency_ms=elapsed, trace=solution,
             )
             if render == "tutor":
@@ -424,8 +465,12 @@ class PhysicsEngineMode:
             resp = PhysicsModeResponse(
                 verification=status, badge=badge, needs_llm_completion=needs_llm,
                 candidates=[{
-                    "principle": _CARDS_BY_ID[c["card_id"]].name,
-                    "applies_when": _CARDS_BY_ID[c["card_id"]].applicability,
+                    # A two-step chain names both cards and the value one handed on.
+                    "principle": c.get("card_name") if c.get("chain")
+                    else _CARDS_BY_ID[c["card_id"]].name,
+                    "applies_when": _CARDS_BY_ID[c["card_id"]].applicability
+                    + (f" Two steps; the first hands on {c['handed_on']}."
+                       if c.get("chain") else ""),
                     "answer": c["final_answer"],
                 } for c in cands],
                 explanation=("More than one physical principle fits what was given, and they "
