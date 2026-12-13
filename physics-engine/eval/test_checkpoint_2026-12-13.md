@@ -46,3 +46,20 @@ this one was not.
   battery, not on TEST): flag a Verified answer when a parsed known goes unused by the card;
   flag when the problem's question word ("energy", "charge", "time") doesn't match the
   asked variable's quantity; count bare ratios ("√3/2 times", "half of") as given values.
+
+## Follow-up: the three rules, built after the checkpoint
+
+Built and tested on DEV and the battery only. They are **not** scored on TEST, which is spent.
+
+| CI check | Catches | DEV cost (correct Verified moved) | Battery parses flagged |
+|---|---|---|---|
+| `card used every parsed value` | a value the problem gives and the parse read, but the solved card doesn't use (the CE-93 shape: current given, inductance answered) | 0 of 16 | 0 of 23 |
+| `question asks for the solved quantity` | the question asks for one kind of quantity (energy) and the engine solved for another (an inductance) | 0 of 16 | 0 of 23 |
+| `stated ratios count as given` | a stated ratio ("0.6 times the undamped frequency") that no parsed value uses (the CM-1637 shape) | 0 of 16 | 0 of 23 |
+
+Each failure shape is tested on synthetic problems in our own wording: Needs review with
+the answer still shown, the corrected parse Verified, and 4 or more quiet counter-cases. A
+mutation test confirms each check fails when its rule is switched off. On the DEV replay no
+outcome changed: these rules add no false alarms there, and they also don't catch any DEV
+error, because none of the wrong DEV answers had these shapes. Whether they hold up on new
+problems needs a new held-out set.
