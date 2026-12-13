@@ -466,7 +466,23 @@ def parse_problem(raw_problem, llm):
         raise ParseError(f"non-numeric, non-symbolic values for: {bad}")
 
     knowns, unknowns, norm_report = normalize_parse(values, raw_unknowns)
-    sources = {normalize_name(k)[0]: v for k, v in sources.items()}
+    # Each quote follows its value to the value's final name. normalize_name() alone
+    # misses normalize_parse()'s context renames (V0 -> V, R -> R_sphere, Re -> R,
+    # Q -> Q_shell, I_total -> I), and a known left without its quote is grounded
+    # against the whole text and shown with no source. "renamed" maps old name -> new,
+    # raw and canonical names alike, so follow it until the name is a known. A dropped
+    # known (v2 = 0, normalization["dropped"]) keeps its quote under its own name.
+    renamed = norm_report.get("renamed", {})
+
+    def _final_name(raw):
+        name = first = normalize_name(raw)[0]
+        seen = set()
+        while name not in knowns and name in renamed and name not in seen:
+            seen.add(name)
+            name = renamed[name]
+        return name if name in knowns else first
+
+    sources = {_final_name(k): v for k, v in sources.items()}
 
     # Symbols must carry the CANONICAL name, not whatever the model called it. Creating
     # them before normalization produced answers like 9.8*(-mass_1 + mass_2)/(mass_1 +
