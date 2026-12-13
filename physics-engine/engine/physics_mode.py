@@ -252,8 +252,8 @@ def card_unused_knowns(solution, knowns, grounding, unrecognized=()):
     One more, because a mass is the classic given that cancels: a mass (glossary unit kg)
     is not reported when the card is a mechanics card that takes no mass at all. Its
     answer is mass-independent by the physics (friction mu m g = m w^2 r, an incline, a
-    pendulum, a projectile); UGPhysics DEV 1536 gives the child's 50 kg and asks for the
-    radius. A mass unused by a card that does take one (a second body's) is still reported."""
+    pendulum, a projectile): UGPhysics DEV 1536 (a 50 kg mass, the radius asked). A mass
+    unused by a card that does take one (a second body's) is still reported."""
     if (solution or {}).get("route") != "deterministic_script":
         return []
     card = _CARDS_BY_ID.get((solution.get("retrieve") or {}).get("matched"))
@@ -294,8 +294,8 @@ def review_reasons(solution, parsed):
        for the stored energy.
     6. The question's quantity word fits no asked unknown's unit
        (grounding.question_mismatch): "energy" asked, an inductance (H) solved for.
-    7. The problem states a ratio no parsed known uses (grounding.unused_ratios): "√3/2
-       times the undamped frequency" left out, so the critical-damping card answered.
+    7. The problem states a ratio no parsed known uses (grounding.unused_ratios): a √3/2
+       frequency ratio left out, so the critical-damping card answered.
     """
     reasons = []
     if solution.get("status") != "solved":

@@ -1269,13 +1269,13 @@ def question_reason(mismatch):
 # Stated ratios the parse left out
 # ---------------------------------------------------------------------------
 # A relation written as a ratio is a given value too, though it has no unit for
-# given_quantities() to see. Shape (held-out checkpoint): a damped oscillator whose damped
-# frequency is "√3/2 times the undamped frequency"; the parse left the ratio out and the
+# given_quantities() to see. Shape (held-out checkpoint): a damped oscillator whose two
+# frequencies were related by a √3/2 ratio; the parse left the ratio out and the
 # critical-damping card answered 8 where the truth was 4.
 #
 # A STATED RATIO is one of
 #   * a number or small written expression followed by "times the / as / that / its"
-#     or a comparative ("3 times larger", "√3/2 times the undamped frequency");
+#     or a comparative ("3 times larger", "√3/2 times the natural one");
 #   * "twice / double / triple / thrice the (as, that, its...)";
 #   * "half (of) the", "a third of", "two thirds of", "a quarter of", "three quarters of";
 #   * a fraction or root expression followed by "of the / its" ("1/3 of the length").

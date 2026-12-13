@@ -507,7 +507,7 @@ def parse_problem(raw_problem, llm):
     # (a second ball's speed) means the answer may be for a different problem.
     unused_given = unused_quantities(raw_problem, knowns)
     # The same for a ratio written in words or as an expression ("√3/2 times the
-    # undamped frequency"), and the question's quantity word against what the parse asked.
+    # natural one"), and the question's quantity word against what the parse asked.
     ratios_left = unused_ratios(raw_problem, knowns)
     mismatch = question_mismatch(raw_problem, unknowns)
 
