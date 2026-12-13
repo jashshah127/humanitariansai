@@ -2698,33 +2698,37 @@ def card_unused_rules():
     quiet = [
         # an engine constant the model restated, on a card that does not take it
         ("restated constant", "A 1.5 V cell drives 3 mA through a resistor on Earth "
-         "(g = 9.8 m/s^2). Find the resistance.", {"V": 1.5, "I": 0.003, "g": 9.8},
+         "(g = 9.8 m/s^2). What is the resistor's value?", {"V": 1.5, "I": 0.003, "g": 9.8},
          ["R_dc"], "E&M"),
         # a model value that is not written in the problem (grounding's business)
         ("unwritten model value", "A proton moves at 2e6 m/s at right angles to a 0.5 T "
-         "field. Find the radius of its path.", {"v": 2e6, "B": 0.5, "theta_deg": 90},
+         "field. How big is the circle it moves on?", {"v": 2e6, "B": 0.5, "theta_deg": 90},
          ["r"], "E&M"),
         # a known only ANOTHER output of the same card uses (the tube's diameter feeds the
         # energy per wavelength, not the energy density asked)
         ("another output's input", "Sound of intensity 0.02 W/m^2 travels at 340 m/s and "
-         "500 Hz along a tube 0.1 m across. Find the average energy density.",
+         "500 Hz along a tube 0.1 m across. How much is stored per cubic metre, on average?",
          {"I_wave": 0.02, "v_wave": 340, "f": 500, "d_tube": 0.1}, ["u_avg"], "Mechanics"),
         # one value under two names
         ("same value twice", "A cart starts at 2 m/s and speeds up at 3 m/s^2 for 4 s. "
-         "Find its final speed.", {"v0": 2, "a": 3, "t": 4, "t_flight": 4}, ["v"],
+         "How quickly is it then moving?", {"v0": 2, "a": 3, "t": 4, "t_flight": 4}, ["v"],
          "Mechanics"),
         # a name the engine cannot place: the unplaced-name rule reports it instead
         ("unplaced name", "A cart starts at 2 m/s and speeds up at 3 m/s^2 for 4 s; it "
-         "is 7 m long. Find its final speed.", {"v0": 2, "a": 3, "t": 4, "cart_len": 7},
+         "is 7 m long. How quickly is it then moving?", {"v0": 2, "a": 3, "t": 4, "cart_len": 7},
          ["v"], "Mechanics"),
         # a mass on a mechanics card that takes no mass: it cancels
         ("mass that cancels", "A 30 kg child sits on a disk turning at 1.5 rad/s; the "
-         "friction coefficient is 0.5. How far out can the child sit?",
+         "friction coefficient is 0.5. Where is the outermost spot the child can sit?",
          {"m": 30, "omega": 1.5, "mu": 0.5}, ["r"], "Mechanics"),
         # the normalization drops a stationary second cart's v2 = 0
         ("dropped by normalization", "A 3 kg cart at 4 m/s sticks to a stationary 5 kg "
-         "cart, which was at 0 m/s. Find the final velocity.",
+         "cart, which was at 0 m/s. How quickly do they move together?",
          {"m1": 3, "v1": 4, "m2": 5, "v2": 0}, ["vf"], "Mechanics"),
+        # the question names what the card solved: the unused volume is a distractor
+        ("question names the solved quantity", "A gas in a 0.01 m^3 cylinder absorbs "
+         "500 J of heat while doing 200 J of work. Find the change in internal energy.",
+         {"Q_heat": 500, "W_work": 200, "V": 0.01}, ["delta_U"], "Thermodynamics"),
     ]
     for what, text, kn, unk, topic in quiet:
         r = run(text, kn, unk, topic)
@@ -2756,8 +2760,9 @@ def card_unused_rules():
         return False, f"wrong for: {wrong}"
     return True, ("solenoid current / string density left out -> Needs review naming the "
                   "value, answer shown; fixed parse Verified; constants, unwritten values, "
-                  "another output's input, repeats, cancelling mass, dropped v2, unplaced names quiet; "
-                  "/parse and /grade refuse it; 0/23 battery parses flagged")
+                  "another output's input, repeats, cancelling mass, dropped v2, unplaced "
+                  "names, a question naming the answer quiet; /parse and /grade refuse it; "
+                  "0/23 battery parses flagged")
 
 
 def question_word_rules():
