@@ -47,3 +47,11 @@ converted to SI). TEST was not opened. Problem text is not committed (CC-BY-NC-S
 - CM-1990 (plain model gave −17.37 for a speed of 17.4) is scored wrong on sign.
 - Remaining engine declines that a card covers are model misreads, not naming: CM-1670,
   CM-1990, CM-2223, CM-2239, CE-87 (wrong quantity, missing value, or omitted harmonic).
+
+## After DEV cards pass 4 (62 cards)
+
+Seven more cards (CM-1573, CM-1600, CE-23, CE-519, CE-265, CE-30, CE-54) were added after
+this run. Replaying the same saved replies through 62 cards changes nothing (Verified
+16 + 1, Needs review 11, declined 55): the replies were written before those cards' names
+were in the prompt's glossary, so they never use them. Only a fresh parse can show whether
+the new cards are reached. Hand parses: 35/83 (not an accuracy number).
