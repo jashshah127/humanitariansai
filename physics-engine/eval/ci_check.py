@@ -2125,6 +2125,235 @@ def dev_split_cards_3():
                   "problems route as before")
 
 
+def dev_split_cards_4():
+    """Fourth pass of DEV-split cards: the seven rows eval/dev_gap_analysis.md had left
+    "coverable, not built". Same rules as dev_split_cards_3(): the DEV answer (hand-made
+    parse, cited by id; no problem text stored here), hand computations with other numbers,
+    verified, missing inputs decline, inputs outside the physics flagged, and the nearest
+    cards' problems routed exactly as before without retrieving a new card. CE-54 is
+    tested against the derivation, not the dataset (whose long-solenoid answer is 2.2x off
+    for a coil as long as it is wide; see the gap analysis)."""
+    import math
+    from pipeline import solve_physics_problem
+    from variable_glossary import CONSTANTS
+    mu0, ke = CONSTANTS["mu_0"], CONSTANTS["k_e"]
+    new_ids = {"WAVE-ROD-CLAMPED-MIDDLE", "WAVE-BEATS-COUNT", "EM-IND-BALLISTIC-COIL",
+               "EM-TLINE-REFLECTION", "EM-TLINE-REFLECTION-Y", "EM-ELEC-IMAGE-PLANE-INDUCED",
+               "EM-IND-COAXIAL-MUTUAL"}
+
+    def run(knowns, unknowns):
+        return solve_physics_problem("ci", "", knowns, unknowns)
+
+    def solved(card_id, knowns, unknowns, want, rel, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "deterministic_script" or r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"]["status"] != "verified":
+            return f"{label}: verify status {r['verify']['status']}"
+        for name, value in want.items():
+            got = (r["final_answer"] or {}).get(name)
+            if got is None or abs(got - value) > rel * abs(value):
+                return f"{label}: {name} = {got}, expected {value}"
+        return None
+
+    def declines(knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["route"] != "no_deterministic_path":
+            return f"{label}: answered {r['final_answer']} instead of declining"
+        return None
+
+    def flagged(card_id, knowns, unknowns, label):
+        r = run(knowns, unknowns)
+        if r["retrieve"].get("matched") != card_id:
+            return f"{label}: routed {r['route']} via {r['retrieve'].get('matched')}, not {card_id}"
+        if r["verify"] is None or r["verify"]["status"] == "verified":
+            return f"{label}: not flagged: {r['final_answer']}"
+        return None
+
+    def unchanged(card_id, knowns, unknowns, want, label, rel=1e-9):
+        r = run(knowns, unknowns)
+        stole = set(r["retrieve"].get("candidates_considered", [])) & new_ids
+        if stole:
+            return f"{label}: new card retrieved {sorted(stole)}"
+        return solved(card_id, knowns, unknowns, want, rel, label)
+
+    rod, beats, coil = "WAVE-ROD-CLAMPED-MIDDLE", "WAVE-BEATS-COUNT", "EM-IND-BALLISTIC-COIL"
+    refl, refl_y = "EM-TLINE-REFLECTION", "EM-TLINE-REFLECTION-Y"
+    induced, coax = "EM-ELEC-IMAGE-PLANE-INDUCED", "EM-IND-COAXIAL-MUTUAL"
+    ce23 = {"q_ballistic": 4e-5, "N_turns": 160, "A_coil": 4e-4, "R_winding": 50.0,
+            "R_galv": 30.0, "theta_n_initial_deg": 0, "theta_n_final_deg": 90}
+    ce54 = {"mu_0": mu0, "N_outer": 100, "l_outer": 1.0, "r_outer": 1.0, "N_inner": 10,
+            "r_inner": 0.1}
+    problems = [
+        # ---- WAVE-ROD-CLAMPED-MIDDLE. DEV ClassicalMechanics-1573: 1 m rod, fundamental
+        # 2500 Hz -> 5000 m/s. Hand (lambda = 2L/n, v = f lambda, n odd): 0.8 m, n = 3,
+        # 9500 Hz -> lambda 0.533333 m, v 5066.667 m/s; 1.5 m, n = 5, 8000 Hz -> 0.6 m, 4800.
+        solved(rod, {"L_rod": 1.0, "n_harmonic": 1, "f": 2500.0}, ["v_rod"], {"v_rod": 5000.0},
+               2e-2, "DEV CM-1573"),
+        solved(rod, {"L_rod": 0.8, "n_harmonic": 3, "f": 9500.0}, ["v_rod", "lambda_rod"],
+               {"v_rod": 9500 * 1.6 / 3, "lambda_rod": 1.6 / 3}, 1e-12, "hand rod n=3"),
+        solved(rod, {"L_rod": 1.5, "n_harmonic": 5, "f": 8000.0}, ["v_rod", "lambda_rod"],
+               {"v_rod": 4800.0, "lambda_rod": 0.6}, 1e-12, "hand rod n=5"),
+        declines({"L_rod": 1.0, "n_harmonic": 1}, ["v_rod"], "rod speed without f"),
+        declines({"L_string": 1.0, "n_harmonic": 1, "f": 2500.0}, ["v_rod"],
+                 "rod speed given a string length"),
+        flagged(rod, {"L_rod": 0.8, "n_harmonic": 2, "f": 9500.0}, ["v_rod"],
+                "rod clamped at the middle with an even mode"),
+        # ---- WAVE-BEATS-COUNT. DEV CM-1600: 45 beats in 30 s -> 1.5 Hz. Hand
+        # (|f1 - f2| = N/t): 12 beats in 4 s -> 3 Hz; 100 beats in a minute -> 1.666667 Hz.
+        solved(beats, {"N_beats": 45, "t_count": 30.0}, ["delta_f_beat"], {"delta_f_beat": 1.5},
+               2e-2, "DEV CM-1600"),
+        solved(beats, {"N_beats": 12, "t_count": 4.0}, ["delta_f_beat"], {"delta_f_beat": 3.0},
+               1e-12, "hand beats"),
+        solved(beats, {"N_beats": 100, "t_count": 60.0}, ["delta_f_beat"],
+               {"delta_f_beat": 5 / 3}, 1e-12, "hand beats per minute"),
+        declines({"N_beats": 45}, ["delta_f_beat"], "beats without the time"),
+        declines({"N_beats": 3, "t_count": 0.0}, ["delta_f_beat"], "beats in zero time"),
+        flagged(beats, {"N_beats": -3, "t_count": 1.0}, ["delta_f_beat"], "negative beat count"),
+        # ---- EM-IND-BALLISTIC-COIL. DEV CE-23: 160 turns of 4 cm^2, 50 + 30 ohm, 4e-5 C on
+        # a quarter turn (normal along the field -> across it) -> 0.05 T. The other reading
+        # of the orientation (90 -> 0 deg) gives the same flux change, so the same answer.
+        solved(coil, ce23, ["B_search"], {"B_search": 0.05}, 2e-2, "DEV CE-23"),
+        solved(coil, dict(ce23, theta_n_initial_deg=90, theta_n_final_deg=0), ["B_search"],
+               {"B_search": 0.05}, 2e-2, "DEV CE-23, other reading"),
+        # Hand (q R_total = N B A |cos ti - cos tf|): a flip 0 -> 180 deg, 50 turns of
+        # 20 cm^2, 10 + 40 ohm, 1e-4 C -> N dPhi = 5e-3 Wb, B = 5e-3/(50 x 2e-3 x 2) = 0.025 T;
+        # 0 -> 60 deg, 100 turns of 10 cm^2, 20 ohm, 2e-5 C -> 4e-4/(0.1 x 0.5) = 8e-3 T;
+        # 0 -> 37 deg (an odd angle), 10 turns of 100 cm^2, 10 ohm, 1e-3 C ->
+        # 1e-2 / (0.1 (1 - cos 37 deg)).
+        solved(coil, {"q_ballistic": 1e-4, "N_turns": 50, "A_coil": 2e-3, "R_winding": 10.0,
+                      "R_galv": 40.0, "theta_n_initial_deg": 0, "theta_n_final_deg": 180},
+               ["B_search", "dPsi_link"], {"B_search": 0.025, "dPsi_link": 5e-3}, 1e-9,
+               "hand flip"),
+        solved(coil, {"q_ballistic": 2e-5, "N_turns": 100, "A_coil": 1e-3, "R_winding": 20.0,
+                      "R_galv": 0.0, "theta_n_initial_deg": 0, "theta_n_final_deg": 60},
+               ["B_search"], {"B_search": 8e-3}, 1e-9, "hand 60 degrees"),
+        solved(coil, {"q_ballistic": 1e-3, "N_turns": 10, "A_coil": 1e-2, "R_winding": 10.0,
+                      "R_galv": 0.0, "theta_n_initial_deg": 0, "theta_n_final_deg": 37},
+               ["B_search"], {"B_search": 1e-2 / (0.1 * (1 - math.cos(math.radians(37))))},
+               1e-9, "hand 37 degrees"),
+        # The flux-linkage change needs no angles or area: partial closure.
+        solved(coil, {"q_ballistic": 1e-4, "R_winding": 10.0, "R_galv": 40.0}, ["dPsi_link"],
+               {"dPsi_link": 5e-3}, 1e-12, "flux linkage without the coil"),
+        declines({k: v for k, v in ce23.items() if k != "R_galv"}, ["B_search"],
+                 "field without the galvanometer's resistance"),
+        declines({k: v for k, v in ce23.items() if k != "theta_n_final_deg"}, ["B_search"],
+                 "field without the final orientation"),
+        declines(dict(ce23, theta_n_final_deg=0), ["B_search"], "no flux change, charge read"),
+        flagged(coil, dict(ce23, R_winding=-100.0), ["B_search"], "negative resistance"),
+        # ---- EM-TLINE-REFLECTION (-Y). DEV CE-519: 20 ohm line driven by an ideal source
+        # (Z_term = 0 at the input) -> -1; DEV CE-265: the far end open (Y_term = 0) -> +1.
+        # Hand (Gamma = (Z - Z0)/(Z + Z0)): 50 ohm line into 150 ohm -> 0.5; 75 into 25 ->
+        # -0.5; matched -> 0; 150 ohm stated as 1/150 S -> 0.5.
+        solved(refl, {"Z0": 20.0, "Z_term": 0.0}, ["Gamma_refl"], {"Gamma_refl": -1.0}, 2e-2,
+               "DEV CE-519"),
+        solved(refl_y, {"Z0": 20.0, "Y_term": 0.0}, ["Gamma_refl"], {"Gamma_refl": 1.0}, 2e-2,
+               "DEV CE-265"),
+        solved(refl, {"Z0": 50.0, "Z_term": 150.0}, ["Gamma_refl"], {"Gamma_refl": 0.5}, 1e-12,
+               "hand 150 on 50"),
+        solved(refl, {"Z0": 75.0, "Z_term": 25.0}, ["Gamma_refl"], {"Gamma_refl": -0.5}, 1e-12,
+               "hand 25 on 75"),
+        solved(refl, {"Z0": 50.0, "Z_term": 50.0}, ["Gamma_refl"], {"Gamma_refl": 0.0}, 1e-12,
+               "hand matched"),
+        solved(refl_y, {"Z0": 50.0, "Y_term": 1 / 150.0}, ["Gamma_refl"], {"Gamma_refl": 0.5},
+               1e-12, "hand admittance"),
+        declines({"Z_term": 0.0}, ["Gamma_refl"], "reflection without Z0"),
+        declines({"Z0": 50.0, "Z_term": -50.0}, ["Gamma_refl"], "load of exactly -Z0"),
+        flagged(refl, {"Z0": 50.0, "Z_term": -10.0}, ["Gamma_refl"], "active (negative) load"),
+        flagged(refl_y, {"Z0": 50.0, "Y_term": -0.01}, ["Gamma_refl"], "negative conductance"),
+        # ---- EM-ELEC-IMAGE-PLANE-INDUCED. DEV CE-30: +2 uC at 10 cm -> -2 uC. Hand
+        # (Q = -q, sigma0 = -q/(2 pi d^2)): -5 nC at 5 cm -> +5 nC, 3.183099e-7 C/m^2.
+        solved(induced, {"q_near_plane": 2e-6, "d_plane": 0.10}, ["Q_induced_plane"],
+               {"Q_induced_plane": -2e-6}, 2e-2, "DEV CE-30"),
+        solved(induced, {"q_near_plane": -5e-9, "d_plane": 0.05},
+               ["Q_induced_plane", "sigma_foot_plane"],
+               {"Q_induced_plane": 5e-9, "sigma_foot_plane": 5e-9 / (2 * math.pi * 0.0025)},
+               1e-12, "hand negative charge"),
+        # The total needs no distance: partial closure answers it alone.
+        solved(induced, {"q_near_plane": 2e-6}, ["Q_induced_plane"], {"Q_induced_plane": -2e-6},
+               1e-12, "induced total without the distance"),
+        declines({"q_near_plane": 2e-6}, ["sigma_foot_plane"], "charge density without distance"),
+        declines({"d_plane": 0.10}, ["Q_induced_plane"], "induced charge without q"),
+        # The force card's magnitude q_abs does not reach the signed card.
+        declines({"q_abs": 2e-6, "d_plane": 0.10}, ["Q_induced_plane"],
+                 "induced charge given a magnitude"),
+        flagged(induced, {"q_near_plane": 2e-6, "d_plane": -0.10}, ["Q_induced_plane"],
+                "negative distance"),
+        # ---- EM-IND-COAXIAL-MUTUAL. DEV CE-54 (dataset 39.5 uH from the LONG-solenoid field,
+        # but the outer coil is 1 m long and 1 m in radius): the derivation, centre field
+        # mu0 n I (cos a1 + cos a2)/2 with cos a = 0.5/sqrt(1.25), gives 17.655 uH; an
+        # exact Neumann sum gives 17.70 uH. Tested against the derivation; the dataset
+        # value must NOT come out.
+        solved(coax, ce54, ["M_coax"], {"M_coax": 1.7655285e-5}, 1e-6, "DEV CE-54 (derivation)"),
+        (None if abs(run(ce54, ["M_coax"])["final_answer"]["M_coax"] - 3.95e-5) > 2e-2 * 3.95e-5
+         else "DEV CE-54: card reproduced the dataset's long-solenoid value"),
+        # Hand, same textbook route: 500 turns over 0.4 m, radius 3 cm, 20-turn 1 cm coil at
+        # the centre -> cos a = 0.2/sqrt(0.0409), M = 9.760411e-6 H (a long solenoid: the
+        # plain mu0 N1 N2 pi r2^2 / l1 would give 9.87e-6).
+        solved(coax, {"mu_0": mu0, "N_outer": 500, "l_outer": 0.4, "r_outer": 0.03,
+                      "N_inner": 20, "r_inner": 0.01}, ["M_coax"], {"M_coax": 9.760411e-6},
+               1e-6, "hand coaxial coils"),
+        declines({k: v for k, v in ce54.items() if k != "N_inner"}, ["M_coax"],
+                 "mutual inductance without the inner turns"),
+        declines({"mu_0": mu0, "N_turns": 100, "l_coil": 1.0, "r_coil": 1.0, "N_inner": 10,
+                  "r_inner": 0.1}, ["M_coax"], "mutual inductance given the solenoid card's names"),
+        flagged(coax, dict(ce54, r_inner=1.5), ["M_coax"], "inner coil wider than the outer"),
+        flagged(coax, dict(ce54, r_inner=0.5), ["M_coax"],
+                "inner coil too large for a uniform field"),
+        # ---- No stealing: the nearest cards' problems route exactly as before and never
+        # even retrieve a new card.
+        unchanged("WAVE-STRING-FIXED", {"L_string": 2.00, "n_harmonic": 1, "f": 14.29},
+                  ["v", "lambda_"], {"v": 57.16, "lambda_": 4.0}, "string speed"),
+        unchanged("WAVE-STRING-FIXED", {"L_string": 1.0, "n_harmonic": 1, "f": 2500.0},
+                  ["v"], {"v": 5000.0}, "CM-1573 read as a string (informational, as before)"),
+        unchanged("WAVE-BASIC-RELATION", {"f": 200.0, "lambda_": 1.0}, ["v"], {"v": 200.0},
+                  "v = f lambda"),
+        unchanged("WAVE-PIPE-OPEN-LENGTH", {"v_sound": 340.0, "f": 170.0, "n_harmonic": 2},
+                  ["L_pipe_open"], {"L_pipe_open": 2.0}, "open pipe length"),
+        unchanged("WAVE-ECHO-BEAT", {"f_source": 440.0, "v_sound": 330.0, "v_away_wall": 1.2},
+                  ["f_beat"], {"f_beat": 3.18841}, "echo beat", rel=1e-5),
+        unchanged("WAVE-FROM-EQUATION", {"k_wave": 3.14159, "omega": 94.2477}, ["f"],
+                  {"f": 94.2477 / (2 * math.pi)}, "wave from equation"),
+        unchanged("EM-IND-FARADAY", {"r": 0.1, "dBdt": 0.5}, ["A", "EMF"],
+                  {"EMF": 0.5 * math.pi * 0.01}, "Faraday loop"),
+        unchanged("EM-IND-SOLENOID", {"mu_0": mu0, "N_turns": 200, "l_coil": 0.10, "r_coil": 0.02},
+                  ["L_self"], {"L_self": 6.316547e-4}, "solenoid", rel=1e-6),
+        unchanged("EM-IND-TOROID-GAP", {"mu_0": mu0, "N_turns": 500, "A_core": 1e-4,
+                                        "r_ring": 0.05, "gap_width": 0.0, "mu_r": 1.0},
+                  ["L_toroid"], {"L_toroid": 1.0e-4}, "air toroid", rel=1e-6),
+        unchanged("EM-TLINE-LOSSLESS", {"Z0": 50.0, "v_wave": 2.0e8, "V_pulse": 10.0,
+                                        "t_pulse": 1e-6}, ["E_pulse"], {"E_pulse": 2.0e-6},
+                  "line pulse energy"),
+        unchanged("EM-CIRC-OHM-DC", {"V": 9.0, "I": 3.0e-3}, ["R_dc"], {"R_dc": 3000.0}, "DC Ohm"),
+        unchanged("EM-ELEC-IMAGE-PLANE", {"k_e": ke, "q_abs": 2e-6, "d_plane": 0.10}, ["F"],
+                  {"F": ke * 4e-12 / 0.04}, "image-charge force"),
+        unchanged("EM-ELEC-SPHERE-POTENTIAL", {"k_e": ke, "R_sphere": 0.125, "V_surface": 100e3},
+                  ["Q_sphere"], {"Q_sphere": 0.125 * 100e3 / ke}, "sphere charge"),
+        unchanged("EM-MAG-LORENTZ-CIRCULAR", {"q": 1.6e-19, "m": 9.11e-31, "v": 1e6, "B": 0.01},
+                  ["r"], {"r": 9.11e-31 * 1e6 / (1.6e-19 * 0.01)}, "Lorentz radius"),
+    ]
+    bad = [p for p in problems if p]
+    if bad:
+        return False, "; ".join(bad)
+    # Both a resistance and a conductance for one end: two cards close, and the engine asks
+    # for arbitration instead of picking one.
+    r = run({"Z0": 50.0, "Z_term": 150.0, "Y_term": 1 / 150.0}, ["Gamma_refl"])
+    if r["route"] != "ambiguous_multiple_deterministic_paths":
+        return False, f"Z_term and Y_term together were not sent to arbitration: {r['route']}"
+    # The pipe problem (v, L, n -> f) is still exactly the open/closed arbitration it was.
+    r = run({"v": 343.0, "L": 0.5, "n_harmonic": 1}, ["f"])
+    if (r["route"] != "ambiguous_multiple_deterministic_paths"
+            or r["retrieve"]["multiple_matched"] != ["WAVE-PIPE-OPEN", "WAVE-PIPE-CLOSED"]
+            or set(r["retrieve"]["candidates_considered"]) & new_ids):
+        return False, f"pipe frequency problem routing changed: {r['route']} {r['retrieve']}"
+    return True, ("7 DEV cards (4th pass) match DEV CM-1573/1600, CE-23/519/265/30 and CE-54's "
+                  "derivation (not its 2.2x long-solenoid value) plus hand-computed values; "
+                  "missing inputs decline; even rod modes, negative counts, resistances, "
+                  "loads and distances, and an oversize inner coil are flagged; string, "
+                  "pipe, echo, Faraday, solenoid, toroid, line, Ohm, image, sphere and Lorentz "
+                  "problems route as before")
+
+
 def odd_angle_rules():
     """Angles like 13 and 37 degrees solve, fast. Exact sin(37*pi/180) used to stall the
     solver, so MECH-KIN-PROJ and MECH-DYN-INCLINE returned no answer at those angles."""
@@ -3405,6 +3634,7 @@ if __name__ == "__main__":
     check("DEV-split cards", dev_split_cards)
     check("DEV-split cards, second pass", dev_split_cards_2)
     check("DEV-split cards, third pass", dev_split_cards_3)
+    check("DEV-split cards, fourth pass", dev_split_cards_4)
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("parse used every given quantity", unused_quantity_rules)

@@ -1038,9 +1038,305 @@ EM019 = FormulaCard(
     verify_fn=_em019_verify,
 )
 
+# DEV-split cards, fourth pass (the rows left "not built" in eval/dev_gap_analysis.md).
+# Same rules: new output names, equations in symbols with inputs substituted last, an
+# independent verify route. Where a division by zero is possible (no flux change, a load of
+# -Z0) the equation is written in product form, so those inputs have no solution and the
+# card declines instead of returning an infinity.
+
+def _em020_eqs(k):
+    # Ballistic galvanometer + search coil. While the coil turns, emf = -N dPhi/dt drives
+    # i = emf / (R_winding + R_galv); the charge through the circuit is
+    #   q = N |Phi_i - Phi_f| / R_total,  Phi = B A cos(theta),
+    # theta the angle between the coil's NORMAL and the field. A quarter turn from normal
+    # along the field (0 deg) to across it (90 deg) changes the flux by B A; a flip (0 ->
+    # 180 deg) by 2 B A. Pulling the coil out of the field is the 0 -> 90 case.
+    B, dpsi = S('B_search'), S('dPsi_link')
+    names = ('q_ballistic', 'N_turns', 'A_coil', 'R_winding', 'R_galv',
+             'theta_n_initial_deg', 'theta_n_final_deg')
+    k = {n: k[n] for n in names}     # k may be the pipeline's symbol dict; copy by key
+    for th in ('theta_n_initial_deg', 'theta_n_final_deg'):
+        # A numeric angle becomes a float, so cos() is a float too: exact cos(37 pi/180)
+        # sends the solver into algebraic-number factoring (see _sin_cos_deg).
+        if isinstance(k[th], (int, float)) or (isinstance(k[th], sp.Basic) and k[th].is_number):
+            k[th] = sp.Float(float(k[th]))
+    return _subs_inputs(k, names, lambda q, N, A, Rw, Rg, ti, tf: [
+        sp.Eq(q * (Rw + Rg), N * B * A * sp.Abs(sp.cos(sp.pi * ti / 180) - sp.cos(sp.pi * tf / 180))),
+        sp.Eq(dpsi, q * (Rw + Rg))])
+
+
+def _em020_verify(knowns, solved):
+    # Independent route: integrate Faraday's law in time. Turn the coil at a steady rate
+    # from theta_i to theta_f over 1 s; the emf is N B A sin(theta) dtheta/dt (radians),
+    # the current emf / R_total; a midpoint sum of the current over the turn must give back
+    # the charge the galvanometer read. Non-positive resistance, turns or area are flagged.
+    q, N, A = knowns['q_ballistic'], knowns['N_turns'], knowns['A_coil']
+    Rt = knowns['R_winding'] + knowns['R_galv']
+    ti, tf = math.radians(knowns['theta_n_initial_deg']), math.radians(knowns['theta_n_final_deg'])
+    B = solved['B_search']
+    if not (Rt > 0 and N > 0 and A > 0 and q > 0):
+        return False, (f"R_total = {Rt:.6g} ohm, N = {N}, A = {A:.6g} m^2, q = {q:.6g} C: "
+                       f"all must be positive")
+    steps, T = 4000, 1.0
+    dt, omega = T / steps, (tf - ti) / T
+    charge = 0.0
+    for i in range(steps):
+        th = ti + omega * (i + 0.5) * dt
+        emf = N * B * A * math.sin(th) * omega
+        charge += emf / Rt * dt
+    psi = N * B * A * abs(math.cos(ti) - math.cos(tf))
+    ok = (abs(abs(charge) - q) <= 1e-6 * q
+          and abs(psi - solved['dPsi_link']) <= 1e-9 * max(abs(psi), 1e-300))
+    return ok, (f"Faraday emf integrated over the turn with B = {B:.6g} T: |q| = {abs(charge):.6g} C "
+                f"vs read {q:.6g} C; N B A |dcos| = {psi:.6g} Wb vs card {solved['dPsi_link']:.6g} Wb")
+
+
+EM020 = FormulaCard(
+    id="EM-IND-BALLISTIC-COIL", name="Field from a search coil and a ballistic galvanometer",
+    topic="E&M", subtopic="Induction",
+    applicability="A small search coil of N_turns turns and area A_coil, winding resistance "
+                  "R_winding, in series with a ballistic galvanometer of resistance R_galv, is "
+                  "turned QUICKLY in a uniform field B from one orientation to another; the "
+                  "galvanometer reads the charge q_ballistic. theta_n_initial_deg and "
+                  "theta_n_final_deg are the angles between the coil's NORMAL (axis) and the "
+                  "field before and after (normal along the field = 0, coil plane along the "
+                  "field = 90, flipped over = 180; pulled out of the field: 0 -> 90). Gives B "
+                  "and the flux-linkage change N dPhi = q R_total.",
+    required_knowns=['q_ballistic', 'N_turns', 'A_coil', 'R_winding', 'R_galv',
+                     'theta_n_initial_deg', 'theta_n_final_deg'],
+    solves_for=['B_search', 'dPsi_link'],
+    build_equations=_em020_eqs,
+    output_units={'B_search': 'T', 'dPsi_link': 'Wb'},
+    pitfalls="Leaving out the galvanometer's own resistance (the charge depends on the TOTAL "
+             "resistance); a flip changes the flux by 2 B A, not B A; reading 'parallel' for "
+             "the coil's plane when the problem means its normal.",
+    must_be_positive=['B_search', 'dPsi_link'],
+    verify_fn=_em020_verify,
+)
+
+
+def _tline_terminal(Z0, gamma):
+    # Incident wave of amplitude 1 V meets the termination: total voltage and current there.
+    return 1 + gamma, (1 - gamma) / Z0
+
+
+def _em021_eqs(k):
+    # Lossless line of characteristic impedance Z0 ending in a resistive termination Z_term
+    # (a load, or a generator's internal resistance at the input end). At the end V = V+ + V-
+    # and I = (V+ - V-)/Z0 with V = Z_term I, so Gamma = V-/V+ = (Z_term - Z0)/(Z_term + Z0).
+    # Product form: Z_term = -Z0 has no solution (declines) instead of dividing by zero.
+    G = S('Gamma_refl')
+    return _subs_inputs(k, ('Z0', 'Z_term'), lambda Z0, Z: [sp.Eq(G * (Z + Z0), Z - Z0)])
+
+
+def _em021_verify(knowns, solved):
+    # Independent routes. (1) The terminal itself: with incident 1 V, V = 1 + Gamma and
+    # I = (1 - Gamma)/Z0 must satisfy Ohm's law V = Z_term I. (2) Energy: the power the
+    # termination absorbs, I^2 Z_term, must be the incident minus the reflected power,
+    # (1 - Gamma^2)/Z0. A non-positive Z0 or a negative (active) termination is flagged.
+    Z0, Z, g = knowns['Z0'], knowns['Z_term'], solved['Gamma_refl']
+    if not (Z0 > 0 and Z >= 0):
+        return False, f"Z0 = {Z0:.6g} ohm must be > 0 and Z_term = {Z:.6g} ohm >= 0 (passive)"
+    V, I = _tline_terminal(Z0, g)
+    p_load, p_net = I**2 * Z, (1 - g**2) / Z0
+    ok = (abs(V - Z * I) <= 1e-9 * max(1.0, abs(Z * I))
+          and abs(p_load - p_net) <= 1e-9 * max(1.0 / Z0, abs(p_load)))
+    return ok, (f"terminal: V = 1 + Gamma = {V:.6g} V, Z_term I = {Z * I:.6g} V; power into it "
+                f"{p_load:.6g} W vs incident - reflected {p_net:.6g} W (per 1 V incident)")
+
+
+EM021 = FormulaCard(
+    id="EM-TLINE-REFLECTION", name="Voltage reflection coefficient at a line's termination (impedance)",
+    topic="E&M", subtopic="Circuits",
+    applicability="LOSSLESS line of characteristic impedance Z0 ending in a RESISTIVE "
+                  "termination Z_term: a load at the far end, or, for the reflection at the "
+                  "INPUT end, the generator's internal resistance (an ideal source or a short "
+                  "is Z_term = 0). Gives the voltage reflection coefficient Gamma_refl = "
+                  "(Z_term - Z0)/(Z_term + Z0), between -1 and 1. An OPEN end has no finite "
+                  "Z_term: use the admittance card (Y_term = 0).",
+    required_knowns=['Z0', 'Z_term'],
+    solves_for=['Gamma_refl'],
+    build_equations=_em021_eqs,
+    output_units={'Gamma_refl': 'dimensionless'},
+    pitfalls="Swapping the order (Z0 - Z_term gives the CURRENT reflection coefficient, the "
+             "opposite sign); using the load at the far end when the question asks for the "
+             "reflection at the input (that end sees the generator).",
+    must_be_positive=[],   # signed: -1 for a short, 0 matched, +1 open
+    verify_fn=_em021_verify,
+)
+
+
+def _em022_eqs(k):
+    # Same physics in admittances, so an OPEN end (Y_term = 0) can be stated as a number:
+    # I = Y_term V at the end gives Gamma = (1 - Y_term Z0)/(1 + Y_term Z0).
+    G = S('Gamma_refl')
+    return _subs_inputs(k, ('Z0', 'Y_term'), lambda Z0, Y: [sp.Eq(G * (1 + Y * Z0), 1 - Y * Z0)])
+
+
+def _em022_verify(knowns, solved):
+    # Same independent routes as the impedance card, written for an admittance: I = Y V at
+    # the terminal, and the absorbed power V^2 Y equals incident minus reflected power.
+    Z0, Y, g = knowns['Z0'], knowns['Y_term'], solved['Gamma_refl']
+    if not (Z0 > 0 and Y >= 0):
+        return False, f"Z0 = {Z0:.6g} ohm must be > 0 and Y_term = {Y:.6g} S >= 0 (passive)"
+    V, I = _tline_terminal(Z0, g)
+    p_load, p_net = V**2 * Y, (1 - g**2) / Z0
+    ok = (abs(I - Y * V) <= 1e-9 * max(1.0 / Z0, abs(Y * V))
+          and abs(p_load - p_net) <= 1e-9 * max(1.0 / Z0, abs(p_load)))
+    return ok, (f"terminal: I = (1 - Gamma)/Z0 = {I:.6g} A, Y_term V = {Y * V:.6g} A; power into "
+                f"it {p_load:.6g} W vs incident - reflected {p_net:.6g} W (per 1 V incident)")
+
+
+EM022 = FormulaCard(
+    id="EM-TLINE-REFLECTION-Y", name="Voltage reflection coefficient at a line's termination (admittance)",
+    topic="E&M", subtopic="Circuits",
+    applicability="LOSSLESS line of characteristic impedance Z0 ending in a resistive "
+                  "termination given as a CONDUCTANCE Y_term = 1/R (an OPEN end is Y_term = 0). "
+                  "Gives the voltage reflection coefficient Gamma_refl = (1 - Y_term Z0)/"
+                  "(1 + Y_term Z0), +1 for an open end. For a short (infinite Y) use the "
+                  "impedance card with Z_term = 0.",
+    required_knowns=['Z0', 'Y_term'],
+    solves_for=['Gamma_refl'],
+    build_equations=_em022_eqs,
+    output_units={'Gamma_refl': 'dimensionless'},
+    pitfalls="Giving a resistance as Y_term (it is 1/R, in siemens); taking the open end's "
+             "reflection as -1 (that is the short).",
+    must_be_positive=[],
+    verify_fn=_em022_verify,
+)
+
+
+def _em023_eqs(k):
+    # Point charge q at height d above an infinite GROUNDED conducting plane. The image
+    # charge -q at depth d reproduces the field above the plane; the plane carries
+    # sigma(rho) = -q d / (2 pi (rho^2 + d^2)^(3/2)), so at the foot of the perpendicular
+    # sigma = -q / (2 pi d^2), and in total it holds exactly -q (every field line from q
+    # ends on the plane). The total needs no distance: partial closure answers it alone.
+    # Product form for sigma, so d_plane = 0 has no solution (declines) instead of infinity.
+    Qi, sig = S('Q_induced_plane'), S('sigma_foot_plane')
+    return _subs_inputs(k, ('q_near_plane', 'd_plane'), lambda q, d: [
+        sp.Eq(Qi, -q), sp.Eq(2 * sp.pi * d**2 * sig, -q)])
+
+
+def _em023_verify(knowns, solved):
+    # Independent route: Coulomb's law and Gauss at the surface. The fields of q and of its
+    # image give E_z just above the plane; sigma = eps0 E_z there, and integrating sigma over
+    # the whole plane (2 pi rho d rho, numerical quadrature) must give the card's total and,
+    # at rho = 0, its foot value. A non-positive distance is flagged.
+    from scipy import constants as _c
+    from scipy.integrate import quad
+    q, d = knowns['q_near_plane'], knowns['d_plane']
+    if not d > 0:
+        return False, f"distance to the plane d_plane = {d:.6g} m must be > 0"
+    eps0, ke = _c.epsilon_0, 1 / (4 * math.pi * _c.epsilon_0)
+
+    def sigma(rho):
+        r3 = (rho**2 + d**2) ** 1.5
+        ez = -ke * q * d / r3 + ke * (-q) * d / r3      # real charge above, image below
+        return eps0 * ez
+
+    # rho = d u/(1 - u) maps the infinite plane onto u in [0, 1): quad's own infinite-range
+    # rule was measured 2e-5 off here, the mapped integral is good to ~1e-12.
+    def integrand(u):
+        rho = d * u / (1 - u)
+        return sigma(rho) * 2 * math.pi * rho * d / (1 - u)**2
+
+    total, _ = quad(integrand, 0, 1, epsabs=0, epsrel=1e-12, limit=200)
+    ok = abs(total - solved['Q_induced_plane']) <= 1e-7 * max(abs(q), 1e-300)
+    msg = f"Coulomb field of q and image, eps0 E_z integrated over the plane = {total:.6g} C"
+    if 'sigma_foot_plane' in solved:
+        s0 = sigma(0.0)
+        ok = ok and abs(s0 - solved['sigma_foot_plane']) <= 1e-9 * max(abs(s0), 1e-300)
+        msg += f"; at the foot eps0 E_z = {s0:.6g} C/m^2 vs card {solved['sigma_foot_plane']:.6g}"
+    return ok, msg + f" vs card {solved['Q_induced_plane']:.6g} C"
+
+
+EM023 = FormulaCard(
+    id="EM-ELEC-IMAGE-PLANE-INDUCED", name="Charge induced on a grounded plane by a point charge",
+    topic="E&M", subtopic="Electrostatics",
+    applicability="Point charge q_near_plane (SIGNED) at distance d_plane from an INFINITE "
+                  "GROUNDED conducting plane. Gives the TOTAL charge induced on the plane "
+                  "(always -q, whatever the distance) and the induced surface charge density "
+                  "at the point of the plane nearest the charge, -q/(2 pi d^2). Not for an "
+                  "isolated (ungrounded) or finite plate, or a sphere.",
+    required_knowns=['q_near_plane', 'd_plane'],
+    solves_for=['Q_induced_plane', 'sigma_foot_plane'],
+    build_equations=_em023_eqs,
+    output_units={'Q_induced_plane': 'C', 'sigma_foot_plane': 'C/m^2'},
+    pitfalls="Dropping the sign (the induced charge is OPPOSITE to q); thinking the total "
+             "depends on the distance (only its spread does).",
+    must_be_positive=[],   # signed outputs
+    verify_fn=_em023_verify,
+)
+
+
+def _em024_eqs(k):
+    # Small coil (N_inner turns, radius r_inner) at the CENTRE of a coaxial solenoid
+    # (N_outer turns over length l_outer, radius r_outer). The on-axis field at the centre
+    # of a finite solenoid is B = mu0 (N_outer/l_outer) I (l/2)/sqrt((l/2)^2 + r^2)
+    #   = mu0 N_outer I / sqrt(l_outer^2 + 4 r_outer^2),
+    # taken as uniform over the small coil, so M = N_inner B pi r_inner^2 / I. It becomes
+    # the long-solenoid mu0 N1 N2 pi r2^2 / l1 only when l_outer >> r_outer.
+    M = S('M_coax')
+    return _subs_inputs(k, ('mu_0', 'N_outer', 'l_outer', 'r_outer', 'N_inner', 'r_inner'),
+                        lambda mu0, N1, l1, r1, N2, r2: [
+                            sp.Eq(M, mu0 * N1 * N2 * sp.pi * r2**2 / sp.sqrt(l1**2 + 4 * r1**2))])
+
+
+def _neumann_loops(mu0, a, b, z):
+    # Mutual inductance of two coaxial circular loops (radii a, b, axial offset z),
+    # Neumann's formula in complete elliptic integrals (scipy's parameter m = k^2).
+    from scipy.special import ellipe, ellipk
+    m = 4 * a * b / ((a + b)**2 + z**2)
+    kk = math.sqrt(m)
+    return mu0 * math.sqrt(a * b) * ((2 / kk - kk) * ellipk(m) - 2 / kk * ellipe(m))
+
+
+def _em024_verify(knowns, solved):
+    # Independent route: no centre-field formula at all. Treat the solenoid as a current
+    # sheet of N_outer/l_outer turns per metre and add up Neumann's loop-to-loop mutual
+    # inductance between each slice of it and the small coil (numerical quadrature). That
+    # also tests the card's own approximation (field uniform over the small coil): if the
+    # two differ by more than 1%, the small coil is too big for this card and it is flagged.
+    from scipy.integrate import quad
+    mu0, N1, l1, r1, N2, r2 = (knowns['mu_0'], knowns['N_outer'], knowns['l_outer'],
+                               knowns['r_outer'], knowns['N_inner'], knowns['r_inner'])
+    if not (0 < r2 < r1 and l1 > 0 and N1 > 0 and N2 > 0):
+        return False, (f"the small coil must fit inside: 0 < r_inner ({r2:.6g} m) < r_outer "
+                       f"({r1:.6g} m), with positive length and turns")
+    per_m, _ = quad(lambda z: _neumann_loops(mu0, r1, r2, z), -l1 / 2, l1 / 2,
+                    epsabs=0, epsrel=1e-10, limit=200)
+    m_exact = N2 * (N1 / l1) * per_m
+    rel = abs(m_exact - solved['M_coax']) / m_exact
+    ok = rel <= 1e-2
+    return ok, (f"Neumann loop-by-loop sum over the solenoid gives M = {m_exact:.6g} H vs card "
+                f"{solved['M_coax']:.6g} H ({rel:.2%} apart; over 1% means the inner coil is "
+                f"too large for a uniform-field card)")
+
+
+EM024 = FormulaCard(
+    id="EM-IND-COAXIAL-MUTUAL", name="Mutual inductance of a small coil at the centre of a solenoid",
+    topic="E&M", subtopic="Induction",
+    applicability="Small coil (N_inner turns, radius r_inner) placed coaxially at the CENTRE of "
+                  "a uniformly wound solenoid (N_outer turns, length l_outer, radius r_outer) "
+                  "of ANY length: uses the finite solenoid's centre field mu0 N_outer I / "
+                  "sqrt(l_outer^2 + 4 r_outer^2), taken as uniform over the small coil (its "
+                  "size much less than the solenoid's). Not for a coil off-centre, beside, or "
+                  "outside the solenoid.",
+    required_knowns=['mu_0', 'N_outer', 'l_outer', 'r_outer', 'N_inner', 'r_inner'],
+    solves_for=['M_coax'],
+    build_equations=_em024_eqs,
+    output_units={'M_coax': 'H'},
+    pitfalls="Using the long-solenoid field mu0 n I when the solenoid is NOT long (length "
+             "comparable to its radius): at l = r the centre field is only 0.45 of it. "
+             "Using the outer coil's area instead of the inner coil's.",
+    must_be_positive=['M_coax'],
+    verify_fn=_em024_verify,
+)
+
 EM_CARDS = [EM001, EM002, EM003, EM004, EM005, EM006, EM007, EM008, EM009,
             EM010, EM011, EM012, EM013, EM014, EM015, EM016, EM017, EM018,
-            EM019]
+            EM019, EM020, EM021, EM022, EM023, EM024]
 
 WAVE_CARDS = []
 
@@ -1693,9 +1989,124 @@ WAVE019 = FormulaCard(
     verify_fn=_wave019_verify,
 )
 
+# DEV-split cards, fourth pass; see eval/dev_gap_analysis.md.
+
+def _wave020_eqs(k):
+    # Rod clamped at its MIDDLE, both ends free, vibrating LENGTHWISE: the clamp is a node,
+    # each free end an antinode, so the rod holds an odd number of quarter-wavelengths
+    # either side of the middle: L/2 = n lambda/4 with n odd, i.e. lambda_n = 2L/n and
+    # f_n = n v/(2L), n = 1, 3, 5. (The algebra of a string fixed at both ends, but only the
+    # odd modes; an even n puts an antinode at the clamp and is flagged by the verify.)
+    lam, v = S('lambda_rod'), S('v_rod')
+    return _subs_inputs(k, ('L_rod', 'n_harmonic', 'f'), lambda L, n, f: [
+        sp.Eq(lam, 2 * L / n), sp.Eq(v, f * 2 * L / n)])
+
+
+def _wave020_verify(knowns, solved):
+    # Independent route: the mode shape. Longitudinal displacement u(x) = cos(k x) along the
+    # rod (x from one end, k = 2 pi / lambda) already has no strain at x = 0 (free end). With
+    # the solved wavelength the far end x = L must also be strain-free (sin(k L) = 0) and the
+    # clamp at x = L/2 must not move (cos(k L/2) = 0); and v / lambda must give back f.
+    L, n, f = knowns['L_rod'], knowns['n_harmonic'], knowns['f']
+    lam, v = solved['lambda_rod'], solved['v_rod']
+    if not (lam > 0 and L > 0):
+        return False, f"lambda = {lam:.6g} m and L = {L:.6g} m must be positive"
+    kw = 2 * math.pi / lam
+    at_clamp, strain_far = math.cos(kw * L / 2), math.sin(kw * L)
+    f_back = v / lam
+    ok = abs(at_clamp) <= 1e-9 and abs(strain_far) <= 1e-9 and abs(f_back - f) <= 1e-9 * abs(f)
+    return ok, (f"u(x) = cos(2 pi x/lambda): displacement at the clamp {at_clamp:.2e} (must be 0), "
+                f"strain at the far free end {strain_far:.2e} (must be 0); v/lambda = "
+                f"{f_back:.6g} Hz vs {f:.6g} Hz"
+                + ("" if abs(at_clamp) <= 1e-9 else "; n must be ODD for a node at the middle"))
+
+
+WAVE020 = FormulaCard(
+    id="WAVE-ROD-CLAMPED-MIDDLE", name="Longitudinal standing wave in a rod clamped at its middle",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Thin rod of length L_rod CLAMPED (held) at its MIDDLE, both ends free, "
+                  "struck or rubbed ALONG its length; f is the frequency of its n-th mode, n "
+                  "ODD (1 the fundamental, 3 the first overtone). Gives the speed of sound in "
+                  "the rod and the wavelength (lambda_1 = 2 L). Not for a rod clamped at an "
+                  "end or elsewhere, or for bending (transverse) vibration.",
+    required_knowns=['L_rod', 'n_harmonic', 'f'],
+    solves_for=['v_rod', 'lambda_rod'],
+    build_equations=_wave020_eqs,
+    output_units={'v_rod': 'm/s', 'lambda_rod': 'm'},
+    pitfalls="Taking lambda = 4L (that is a rod clamped at one END); allowing n = 2 (a clamp "
+             "at the middle forces a node there, so only odd modes ring).",
+    must_be_positive=['v_rod', 'lambda_rod'],
+    verify_fn=_wave020_verify,
+)
+
+
+def _wave021_eqs(k):
+    # Two tones of nearly equal frequency: their sum's loudness rises and falls |f1 - f2|
+    # times a second, so N beats counted in a time t give |f1 - f2| = N / t.
+    df = S('delta_f_beat')
+    return _subs_inputs(k, ('N_beats', 't_count'), lambda N, t: [sp.Eq(df * t, N)])
+
+
+def _wave021_verify(knowns, solved):
+    # Independent route: synthesise the sound. Add two cosines at f1 = 20 df and f1 + df,
+    # take the loudness (peak per carrier period) and count the quiet dips whose middle lies
+    # inside the counting time. It must equal the stated count, rounded (a beat whose
+    # middle falls just past t is not heard). Skipped above 5000 beats (array size).
+    import numpy as np
+    N, t, df = knowns['N_beats'], knowns['t_count'], solved['delta_f_beat']
+    if not (t > 0 and df > 0):
+        return False, f"counting time {t:.6g} s and beat frequency {df:.6g} Hz must be positive"
+    expected = math.floor(N + 0.5)
+    if expected > 5000:
+        ok = abs(df * t - N) <= 1e-9 * N
+        return ok, f"{N:.6g} beats: synthesis skipped (too long); df x t = {df * t:.6g}"
+    f1, spp = 20 * df, 16
+    windows = int(t * f1)
+    tau = (np.arange(windows * spp) + 0.5) / (f1 * spp)
+    s = np.cos(2 * np.pi * f1 * tau) + np.cos(2 * np.pi * (f1 + df) * tau)
+    env = np.abs(s).reshape(windows, spp).max(axis=1)
+    quiet = env < 1.0
+    count, i = 0, 0
+    while i < windows:
+        if not quiet[i]:
+            i += 1
+            continue
+        j = i
+        while j < windows and quiet[j]:
+            j += 1
+        low = i + int(np.argmin(env[i:j]))
+        if not (j == windows and low == windows - 1):   # dip still falling at the end: past t
+            count += 1
+        i = j
+    # A dip whose middle sits within ~0.1 beat of the end can land either side of t at this
+    # resolution; there either rounding is accepted.
+    borderline = abs((N % 1) - 0.5) < 0.1
+    ok = count == expected or (borderline and count == expected - 1)
+    return ok, (f"two tones {df:.6g} Hz apart, synthesised over {t:.6g} s: {count} quiet dips "
+                f"heard vs {expected} counted")
+
+
+WAVE021 = FormulaCard(
+    id="WAVE-BEATS-COUNT", name="Frequency difference from beats counted over a time",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="Two sources of nearly the same frequency sound together (tuning forks, "
+                  "strings) and N_beats beats (loud-soft cycles) are counted in a time "
+                  "t_count. Gives the frequency DIFFERENCE |f1 - f2| = N/t. Which fork is "
+                  "higher is not decided by the count alone.",
+    required_knowns=['N_beats', 't_count'],
+    solves_for=['delta_f_beat'],
+    build_equations=_wave021_eqs,
+    output_units={'delta_f_beat': 'Hz'},
+    pitfalls="Halving or doubling: one beat is one loud-soft cycle, and the beat frequency is "
+             "the plain difference, not half of it; converting minutes to seconds.",
+    must_be_positive=['delta_f_beat'],
+    verify_fn=_wave021_verify,
+)
+
 WAVE_CARDS = [WAVE001, WAVE002, WAVE003, WAVE004, WAVE005,
               WAVE006, WAVE007, WAVE008, WAVE009, WAVE010, WAVE011,
-              WAVE012, WAVE013, WAVE014, WAVE015, WAVE016, WAVE017, WAVE018, WAVE019]
+              WAVE012, WAVE013, WAVE014, WAVE015, WAVE016, WAVE017, WAVE018, WAVE019,
+              WAVE020, WAVE021]
 
 THERMO_CARDS = []
 
