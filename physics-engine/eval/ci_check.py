@@ -3492,6 +3492,118 @@ def word_value_rules():
                   "review vs Verified")
 
 
+def listener_loop_fill_rules():
+    """Two engine-supplied word values (named objects), as narrow as "fundamental": a
+    stationary listener -> v_observer = 0 (Doppler cards only), a single loop or antinode
+    on a string or pipe -> n_harmonic = 1. Each fills only a MISSING value, is not found
+    when a contradicting phrase is present, and is reported as provenance "named_object"
+    with the phrase as its source. Our own wording and numbers."""
+    import json as _json
+    from collections import namedtuple
+    from formula_kb import ALL_CARDS
+    from parse import parse_problem
+    from physics_mode import PhysicsEngineMode
+    from variable_glossary import NAMED_OBJECTS, _found_objects, inject_named_objects
+
+    def k(v, src):
+        return {"value": v, "source": src}
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        r = PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+        p = parse_problem(text, lambda prompt: reply)
+        return r, p
+
+    cases = {}
+    siren = {"f_source": k(500, "500 Hz"), "v_source": k(20, "20 m/s"),
+             "v_sound": k(340, "340 m/s")}
+    for label, words in (("stationary listener", "A stationary listener hears"),
+                         ("observer at rest", "An observer at rest hears"),
+                         ("observer standing still", "An observer standing still hears")):
+        text = (f"{words} a 500 Hz siren approaching at 20 m/s. Sound travels at 340 m/s. "
+                "What frequency is heard?")
+        r, p = run(text, siren, ["f_observed"])
+        cases[f"fills v_observer = 0: {label}"] = (
+            (r.verification, round((r.answer or {}).get("f_observed", 0), 2),
+             p["knowns"].get("v_observer"), p["provenance"].get("v_observer"),
+             "stationary_listener" in p["named_objects"]["found"],
+             bool(p["sources"].get("v_observer"))),
+            ("verified", 531.25, 0, "named_object", True, True))
+    for label, text in (
+            ("the source is the stationary one", "A stationary siren sounds 500 Hz; the "
+             "observer at rest beside it hears what?"),
+            ("source at rest, listener moving", "A siren at rest sounds 500 Hz while the "
+             "observer moves toward it at 20 m/s."),
+            ("listener moving", "The observer is at rest, then the observer moves off."),
+            ("at rest relative to a train", "An observer at rest relative to the train "
+             "hears its 500 Hz whistle."),
+            ("bare 'stands'", "A person stands by the track as a 500 Hz whistle passes.")):
+        cases[f"no listener fill: {label}"] = (
+            "stationary_listener" in _found_objects(text), False)
+    text = ("A stationary listener hears a 500 Hz siren approaching at 20 m/s. Sound "
+            "travels at 340 m/s. What frequency is heard?")
+    _, p = run(text, dict(siren, v_observer=k(5, "5 m/s")), ["f_observed"])
+    cases["a stated v_observer is not overridden"] = (
+        (p["knowns"]["v_observer"], p["provenance"]["v_observer"]), (5, "model"))
+    _, p = run(text, dict(siren, v_observer=k(0, "stationary listener")), ["f_observed"])
+    cases["the model's own 0 stays model, grounded by the word rule"] = (
+        (p["provenance"]["v_observer"], p["grounding"]["v_observer"].get("basis")),
+        ("model", "word_rule"))
+    # Only for a Doppler card: a card outside "cards" reading v_observer gets no fill.
+    Card = namedtuple("Card", "id solves_for required_knowns")
+    other = Card("TEST-NOT-DOPPLER", ["x_out"], ["v_observer"])
+    doppler = next(c for c in ALL_CARDS if c.id == "WAVE-DOPPLER")
+    cases["no fill for a non-Doppler card"] = (
+        (inject_named_objects(text, {}, ["x_out"], [other])[1],
+         inject_named_objects(text, {}, ["f_observed"], [doppler])[1]),
+        ({}, {"v_observer": 0}))
+    cases["only Doppler cards read v_observer"] = (
+        sorted(c.id for c in ALL_CARDS if "v_observer" in c.required_knowns),
+        sorted(NAMED_OBJECTS["stationary_listener"]["cards"]))
+
+    string = {"mu_linear": k(0.01, "0.01 kg/m"), "L_string": k(0.5, "0.5 m"),
+              "f": k(60, "60 Hz")}
+    for label, words in (("single loop", "vibrates in a single loop"),
+                         ("one loop", "vibrates in one loop"),
+                         ("single antinode", "shows a single antinode")):
+        text = (f"A string of linear density 0.01 kg/m and length 0.5 m {words} at 60 Hz. "
+                "Find the tension.")
+        r, p = run(text, string, ["T_string"])
+        cases[f"fills n_harmonic = 1: {label}"] = (
+            (r.verification, round((r.answer or {}).get("T_string", 0), 3),
+             p["knowns"].get("n_harmonic"), p["provenance"].get("n_harmonic"),
+             "single_loop" in p["named_objects"]["found"]),
+            ("verified", 36.0, 1, "named_object", True))
+    for label, text in (
+            ("more loops", "A string vibrates in a single loop, then in three loops."),
+            ("a harmonic named", "A string in one loop, then its third harmonic."),
+            ("open pipe", "A pipe open at both ends has a single antinode."),
+            ("open organ pipe", "An open organ pipe sounds with a single antinode."),
+            ("wire loop", "A string holds a single loop of wire carrying a current."),
+            ("no string or pipe", "The cart rides a single loop of track."),
+            ("bare 'an antinode'", "A string forms an antinode at its free end.")):
+        cases[f"no loop fill: {label}"] = ("single_loop" in _found_objects(text), False)
+    text = ("A string of linear density 0.01 kg/m and length 0.5 m vibrates in a single loop "
+            "at 60 Hz. Find the tension.")
+    _, p = run(text, dict(string, n_harmonic=k(2, "single loop")), ["T_string"])
+    cases["a parsed n_harmonic is not overridden"] = (
+        (p["knowns"]["n_harmonic"], p["provenance"]["n_harmonic"],
+         p["grounding"]["n_harmonic"]["status"]),
+        (2, "model", "not_grounded"))
+    cases["fundamental still fills on its own"] = (
+        sorted(_found_objects("A string sounds its fundamental in a single loop.")),
+        ["fundamental"])
+
+    wrong = {k_: got for k_, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: stationary listener / observer at rest / standing "
+                  "still -> v_observer 0 (Doppler only), single loop / one loop / single "
+                  "antinode -> n_harmonic 1; stationary source, moving listener, relative "
+                  "rest, more loops, open pipe, wire, no string quiet; stated values kept")
+
+
 def grounding_speed():
     """The server does not limit query length, so grounding must stay linear: 100,000
     characters of number-and-unit fragments, and a few nastier shapes, each under 1 s."""
@@ -4228,6 +4340,7 @@ if __name__ == "__main__":
     check("grounding keeps written minus signs", grounding_sign_rules)
     check("sign message names the quantity", sign_message_rules)
     check("word values need their words", word_value_rules)
+    check("engine-supplied listener and loop values", listener_loop_fill_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("parse prompt names asked quantities", parse_prompt_names_unknowns)
