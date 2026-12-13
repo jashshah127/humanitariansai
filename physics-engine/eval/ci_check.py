@@ -3201,6 +3201,93 @@ def alt_parse_naming_rules():
                   "harmonic, no 'fundamental', moving v2, t1)")
 
 
+def dev_parse_names_rules():
+    """Names a real model parse used on DEV problems (replayed offline) reach the card:
+    Re for an escape speed, Q / R for a charged shell, I_total for a DC resistance. Each
+    rule is checked on our own synthetic problems, and does NOT fire on its neighbours."""
+    import math
+    sys.path.insert(0, HERE)
+    import battery_offline
+    from variable_glossary import normalize_parse, CONSTANTS
+
+    def solve(question, knowns, unknowns, topic):
+        parse = {"topic_hint": topic, "unknowns": unknowns,
+                 "knowns": {n: {"value": v, "source": s} for n, (v, s) in knowns.items()}}
+        d, trace = battery_offline.solve(question, parse)
+        return (d["verification"], (trace.get("retrieve") or {}).get("matched"),
+                {k: round(v, 6) for k, v in (d.get("answer") or {}).items()
+                 if isinstance(v, (int, float)) and k in unknowns})
+
+    def norm(knowns, unknowns):
+        k, u, rep = normalize_parse(dict(knowns), list(unknowns))
+        return sorted(k), u, rep["unrecognized"]
+
+    cases = {}
+
+    # ---- Re -> R for an escape speed from the surface.
+    moon = ("A small moon has a mass of 2.0e21 kg and a radius of 600 km. How fast must a "
+            "probe leave its surface to escape it?")
+    v_esc = round(math.sqrt(2 * CONSTANTS["G"] * 2.0e21 / 6.0e5), 6)
+    cases["M + Re, asked v_escape: escape card"] = (
+        solve(moon, {"M": (2.0e21, "2.0e21 kg"), "Re": (6.0e5, "600 km")}, ["v_escape"],
+              "Mechanics"), ("verified", "MECH-GRAV-ESCAPE", {"v_escape": v_esc}))
+    cases["M + Re + altitude h, asked v_escape: Re kept"] = (
+        norm({"M": 2.0e21, "Re": 6.0e5, "h": 1.0e5}, ["v_escape"]),
+        (["M", "Re", "h"], ["v_escape"], []))
+    cases["M + Re + h, asked orbital v: Re kept"] = (
+        norm({"M": 6e24, "Re": 6.4e6, "h": 3e5}, ["v"]), (["M", "Re", "h"], ["v"], []))
+    cases["M + Re + R, asked v_escape: Re kept"] = (
+        norm({"M": 2.0e21, "Re": 6.0e5, "R": 6.0e5}, ["v_escape"]),
+        (["M", "R", "Re"], ["v_escape"], []))
+
+    # ---- Q (and R) -> Q_shell, R_shell for the pressure on a charged shell.
+    shell = ("A thin spherical shell of radius 5 cm carries 2 microcoulombs spread evenly "
+             "over it. Find the outward electric force per unit area on the shell.")
+    sigma = 2e-6 / (4 * math.pi * 0.05**2)
+    p = round(sigma**2 / (2 * CONSTANTS["epsilon_0"]), 6)
+    cases["Q + R_shell, asked p_shell: shell card"] = (
+        solve(shell, {"Q": (2e-6, "2 microcoulombs"), "R_shell": (0.05, "5 cm")},
+              ["p_shell"], "E&M"), ("verified", "EM-ELEC-SHELL-PRESSURE", {"p_shell": p}))
+    cases["Q + R, asked p_shell: shell card"] = (
+        solve(shell, {"Q": (2e-6, "2 microcoulombs"), "R": (0.05, "5 cm")},
+              ["p_shell"], "E&M"), ("verified", "EM-ELEC-SHELL-PRESSURE", {"p_shell": p}))
+    cases["Q + R_shell, asked field E: Q kept"] = (
+        norm({"Q": 2e-6, "R_shell": 0.05}, ["E"]), (["Q", "R_shell"], ["E"], []))
+    cases["Q + R_shell + R_sphere, asked delta_U: Q kept"] = (
+        norm({"Q": 2e-6, "R_shell": 0.05, "R_sphere": 0.02}, ["delta_U"]),
+        (["Q", "R_shell", "R_sphere"], ["delta_U"], []))
+    cases["Q + a resistance, asked p_shell: not renamed"] = (
+        norm({"Q": 2e-6, "resistance": 100}, ["p_shell"]), (["Q", "R"], ["p_shell"], []))
+    cases["Q + R_shell + r_out, asked p_shell: not renamed"] = (
+        norm({"Q": 2e-6, "R_shell": 0.05, "r_out": 0.1}, ["p_shell"]),
+        (["Q", "R_shell", "r_out"], ["p_shell"], []))
+
+    # ---- I_total -> I for a resistance from V and a steady current.
+    box = ("A sealed box with two terminals draws a steady 4 mA from a 6 V battery. What "
+           "resistance is inside the box?")
+    cases["V + I_total, asked R_dc: Ohm card"] = (
+        solve(box, {"V": (6, "6 V"), "I_total": (0.004, "4 mA")}, ["R_dc"], "E&M"),
+        ("verified", "EM-CIRC-OHM-DC", {"R_dc": 1500.0}))
+    cases["V0 + I_total, asked R_dc: Ohm card"] = (
+        solve(box, {"V0": (6, "6 V"), "I_total": (0.004, "4 mA")}, ["R_dc"], "E&M"),
+        ("verified", "EM-CIRC-OHM-DC", {"R_dc": 1500.0}))
+    cases["V + I_total + R1, asked R_dc: I_total kept"] = (
+        norm({"V": 6, "I_total": 0.004, "R1": 500}, ["R_dc"]),
+        (["I_total", "R1", "V"], ["R_dc"], []))
+    cases["V + I_total, asked R_eq: I_total kept"] = (
+        norm({"V": 6, "I_total": 0.004}, ["R_eq"]), (["I_total", "V"], ["R_eq"], []))
+    cases["V + I_total + C, asked R_dc: I_total kept"] = (
+        norm({"V": 6, "I_total": 0.004, "C": 1e-6}, ["R_dc"]),
+        (["C", "I_total", "V"], ["R_dc"], []))
+
+    wrong = {name: got for name, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: Re -> R (escape), Q/R -> Q_shell/R_shell (shell "
+                  "pressure), I_total -> I (DC resistance) reach the card; altitude, orbit, "
+                  "field, energy, resistance, network and capacitor counter-cases unchanged")
+
+
 def benchmark_scoring_rules():
     """Scoring converts benchmark units to SI and reads degree/percent answers."""
     from answer_match import compare, to_number, Verdict
@@ -3346,6 +3433,7 @@ if __name__ == "__main__":
     check("grounded parse and grade", grounded_parse_and_grade)
     check("battery replays offline", battery_offline_rules)
     check("alternative parses reach the card", alt_parse_naming_rules)
+    check("DEV parse names reach the card", dev_parse_names_rules)
     print("\nAuth invariants")
     check("Supabase token rules", supabase_token_rules)
     check("server auth paths", server_auth_paths)
