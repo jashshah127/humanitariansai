@@ -284,6 +284,24 @@ GLOSSARY = {
                         aliases=["source_power", "emitted_power", "radiated_power"]),
     "r_source":    dict(desc="distance from an isotropic point source (ASKED FOR)", unit="m",
                         aliases=["distance_from_source", "source_distance"]),
+    # Rod clamped at its middle (WAVE-ROD-CLAMPED-MIDDLE). Not `L_string` or `L`: a rod's
+    # free ends make it a different object, and its outputs are not the string's v, lambda_.
+    "L_rod":       dict(desc="length of a ROD clamped at its MIDDLE with both ends free, "
+                             "vibrating lengthwise", unit="m",
+                        aliases=["rod_length", "length_of_rod"]),
+    "v_rod":       dict(desc="speed of (longitudinal) sound IN a rod (ASKED FOR)", unit="m/s",
+                        aliases=["speed_of_sound_in_rod", "sound_speed_in_rod", "rod_wave_speed"]),
+    "lambda_rod":  dict(desc="wavelength of a rod's longitudinal standing wave (ASKED FOR)",
+                        unit="m", aliases=["rod_wavelength", "wavelength_in_rod"]),
+    # Beats counted over a time (WAVE-BEATS-COUNT). Not `f_beat`: that is the echo card's
+    # output, and the two cards must never compete for one unknown.
+    "N_beats":     dict(desc="NUMBER of beats (loud-soft cycles) counted", unit="dimensionless",
+                        aliases=["number_of_beats", "beat_count", "beats_counted"]),
+    "t_count":     dict(desc="time over which the beats were counted (half a minute = 30 s)",
+                        unit="s", aliases=["counting_time", "time_counted", "beat_counting_time"]),
+    "delta_f_beat": dict(desc="frequency DIFFERENCE |f1 - f2| of two tones, from beats counted "
+                              "over a time (ASKED FOR)", unit="Hz",
+                         aliases=["frequency_difference", "freq_difference"]),
     "v_escape":  dict(desc="escape velocity from a body's surface", unit="m/s",
                       aliases=["escape_velocity", "escape_speed", "v_esc"]),
 
@@ -399,6 +417,20 @@ GLOSSARY = {
     "C_leak":   dict(desc="capacitance between two conductors embedded in a leaky (conducting) "
                           "dielectric (ASKED FOR)", unit="F",
                      aliases=["capacitance_between_conductors"]),
+    # Charge induced on a grounded plane (EM-ELEC-IMAGE-PLANE-INDUCED). A SIGNED input,
+    # not q_abs: the answer's sign is the whole point, and q_abs is the force card's input.
+    "q_near_plane": dict(desc="SIGNED value (keep the sign) of a point charge near an infinite "
+                              "grounded conducting plane, when the INDUCED charge is asked; "
+                              "for the force on it use q_abs", unit="C",
+                         aliases=["signed_point_charge", "charge_near_plane"]),
+    "Q_induced_plane": dict(desc="TOTAL charge induced on an infinite grounded conducting plane "
+                                 "by a point charge (ASKED FOR; opposite in sign)", unit="C",
+                            aliases=["induced_charge", "total_induced_charge",
+                                     "induced_charge_on_plane"]),
+    "sigma_foot_plane": dict(desc="induced surface charge density on a grounded plane at the "
+                                  "point nearest the charge (ASKED FOR)", unit="C/m^2",
+                             aliases=["max_induced_charge_density",
+                                      "induced_surface_charge_density"]),
     "tau_relax": dict(desc="charge-relaxation time eps/sigma of a conducting dielectric "
                            "(ASKED FOR)", unit="s",
                       aliases=["relaxation_time", "charge_relaxation_time"]),
@@ -465,6 +497,19 @@ GLOSSARY = {
                      aliases=["inductance_per_length", "inductance_per_meter", "L_prime"]),
     "E_pulse":  dict(desc="energy carried by a pulse on a transmission line (ASKED FOR)",
                      unit="J", aliases=["pulse_energy", "energy_of_pulse"]),
+    # Reflection at a line's end (EM-TLINE-REFLECTION / -Y). Two input names, because an
+    # open end has no finite impedance but has a conductance of 0.
+    "Z_term":   dict(desc="RESISTANCE terminating a transmission line: the load at the far "
+                          "end, or the generator's internal resistance at the input end "
+                          "(short or ideal source = 0). An OPEN end: use Y_term = 0", unit="ohm",
+                     aliases=["load_impedance", "Z_load", "termination_impedance", "Z_L"]),
+    "Y_term":   dict(desc="CONDUCTANCE (1/R) terminating a transmission line; an OPEN end is "
+                          "0", unit="1/ohm",
+                     aliases=["load_admittance", "load_conductance", "Y_load", "Y_L"]),
+    "Gamma_refl": dict(desc="VOLTAGE reflection coefficient at a line's termination, -1 to 1 "
+                            "(ASKED FOR)", unit="dimensionless",
+                       aliases=["reflection_coefficient", "voltage_reflection_coefficient",
+                                "K_reflection"]),
 
     # --- magnetism / induction
     # Long solenoid (EM-IND-SOLENOID). Not `L` (wire length) or `R`/`r`; no bare "N" alias,
@@ -491,6 +536,45 @@ GLOSSARY = {
     "L_toroid": dict(desc="SELF-inductance of a coil wound on a ring (toroid) core, with or "
                           "without an air gap (ASKED FOR)", unit="H",
                      aliases=["toroid_inductance", "inductance_of_toroid"]),
+    # Search coil + ballistic galvanometer (EM-IND-BALLISTIC-COIL). Not `B` or `A`: those
+    # are other cards' input and output. Not R_coil (folds onto r_coil, a radius).
+    "q_ballistic": dict(desc="charge read by a BALLISTIC galvanometer (total charge through "
+                             "it)", unit="C",
+                        aliases=["galvanometer_charge", "ballistic_charge", "charge_through_galvanometer"]),
+    "A_coil":   dict(desc="cross-sectional AREA of each turn of a search (detection) coil",
+                     unit="m^2", aliases=["search_coil_area", "coil_area"]),
+    "R_winding": dict(desc="resistance of a search coil's own WINDING", unit="ohm",
+                      aliases=["coil_resistance", "search_coil_resistance"]),
+    "R_galv":   dict(desc="internal resistance of the galvanometer in the coil's circuit (0 if "
+                          "only a total resistance is given and put into R_winding)", unit="ohm",
+                     aliases=["galvanometer_resistance", "R_galvanometer"]),
+    "theta_n_initial_deg": dict(desc="angle in DEGREES between a coil's NORMAL (axis) and the "
+                                     "field BEFORE it is turned (normal along the field = 0)",
+                                unit="deg", aliases=["initial_normal_angle"]),
+    "theta_n_final_deg": dict(desc="angle in DEGREES between a coil's NORMAL (axis) and the "
+                                   "field AFTER it is turned (coil plane along the field = 90, "
+                                   "flipped = 180, removed from the field = 90)",
+                              unit="deg", aliases=["final_normal_angle"]),
+    "B_search": dict(desc="magnetic field magnitude measured with a search coil and a "
+                          "ballistic galvanometer (ASKED FOR)", unit="T",
+                     aliases=["measured_field", "field_from_search_coil"]),
+    "dPsi_link": dict(desc="change of flux LINKAGE N dPhi through a search coil (ASKED FOR)",
+                      unit="Wb", aliases=["flux_linkage_change", "change_in_flux_linkage"]),
+    # Small coil at the centre of a solenoid (EM-IND-COAXIAL-MUTUAL). Outer/inner names, so
+    # the self-inductance card's N_turns, l_coil, r_coil never reach it.
+    "N_outer":  dict(desc="number of turns of the OUTER (larger) solenoid", unit="dimensionless",
+                     aliases=["outer_turns", "turns_outer"]),
+    "l_outer":  dict(desc="LENGTH of the OUTER solenoid along its axis", unit="m",
+                     aliases=["outer_length", "outer_coil_length"]),
+    "r_outer":  dict(desc="RADIUS of the OUTER solenoid", unit="m",
+                     aliases=["outer_radius", "outer_coil_radius"]),
+    "N_inner":  dict(desc="number of turns of the small INNER coil", unit="dimensionless",
+                     aliases=["inner_turns", "turns_inner"]),
+    "r_inner":  dict(desc="RADIUS of the small INNER coil", unit="m",
+                     aliases=["inner_radius", "inner_coil_radius"]),
+    "M_coax":   dict(desc="MUTUAL inductance of a small coil at the centre of a coaxial "
+                          "solenoid (ASKED FOR)", unit="H",
+                     aliases=["mutual_inductance", "M_mutual"]),
     "B":        dict(desc="magnetic field magnitude", unit="T",
                      aliases=["magnetic_field", "B_field", "flux_density"]),
     "q":        dict(desc="charge of the moving particle", unit="C",
