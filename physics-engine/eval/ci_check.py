@@ -3430,6 +3430,95 @@ def alt_parse_naming_rules():
                   "harmonic, no 'fundamental', moving v2, t1)")
 
 
+def renamed_sources_rules():
+    """A known that normalize_parse() renames from context (V0 -> V, R -> R_sphere,
+    Re -> R, Q/R -> Q_shell/R_shell, I_total -> I) keeps the model's quote under its NEW
+    name, so grounding checks it against that quote and the UI shows it. A dropped known
+    (v2 = 0) keeps its quote under its own name. Our own wording, offline (StubLLM)."""
+    from parse import StubLLM, parse_problem
+
+    def k(value, source):
+        return {"value": value, "source": source}
+
+    texts = {
+        "V0 -> V": ("A 12 V battery is wired across a single lamp of 300 ohm. Find the "
+                    "current through the lamp."),
+        "R -> R_dc": ("A 9 V battery drives a steady 3 mA through a sealed part. What "
+                      "resistance does the part have?"),
+        "R, V -> R_sphere, V_surface": ("A metal ball of radius 0.2 m is held at a "
+                                        "potential of 4500 V. How much charge does it hold?"),
+        "Re -> R": ("A small moon has a mass of 2.0e21 kg and a radius of 600 km. How fast "
+                    "must a probe leave its surface to escape it?"),
+        "Q, R -> Q_shell, R_shell": ("A thin spherical shell of radius 0.05 m carries "
+                                     "2e-6 C spread evenly over it. Find the outward "
+                                     "electric force per unit area on the shell."),
+        "I_total -> I": ("A sealed box with two terminals draws a steady 0.004 A from a 6 V "
+                         "battery. What resistance is inside the box?"),
+        "v2 dropped": ("A 3 kg cart moving at 4 m/s collides with a stationary 5 kg cart and "
+                       "they stick together. Find their speed afterwards."),
+        "quote not in text": ("A 6 V battery is wired across a single lamp of 300 ohm. "
+                              "Find the current through the lamp."),
+    }
+    replies = {
+        "V0 -> V": ({"V0": k(12, "12 V battery"), "R": k(300, "300 ohm")}, ["I"]),
+        "R -> R_dc": ({"V0": k(9, "9 V battery"), "I": k(0.003, "3 mA")}, ["R"]),
+        "R, V -> R_sphere, V_surface": (
+            {"R": k(0.2, "radius 0.2 m"), "V": k(4500, "potential of 4500 V")}, ["Q"]),
+        "Re -> R": ({"M": k(2.0e21, "mass of 2.0e21 kg"), "Re": k(6.0e5, "radius of 600 km")},
+                    ["v_escape"]),
+        "Q, R -> Q_shell, R_shell": (
+            {"Q": k(2e-6, "2e-6 C"), "R": k(0.05, "radius 0.05 m")}, ["p_shell"]),
+        "I_total -> I": ({"V": k(6, "6 V battery"), "I_total": k(0.004, "steady 0.004 A")},
+                         ["R_dc"]),
+        "v2 dropped": ({"m1": k(3, "3 kg cart"), "v1": k(4, "4 m/s"), "m2": k(5, "5 kg cart"),
+                        "v2": k(0, "stationary")}, ["vf"]),
+        # 9 V is written nowhere: renamed or not, the value must stay flagged.
+        "quote not in text": ({"V0": k(9, "9 V supply"), "R": k(300, "300 ohm")}, ["I"]),
+    }
+    # (old name, new name, the quote that must sit under the new name)
+    moves = {
+        "V0 -> V": [("V0", "V", "12 V battery")],
+        "R -> R_dc": [("V0", "V", "9 V battery"), ("I", "I", "3 mA")],
+        "R, V -> R_sphere, V_surface": [("R", "R_sphere", "radius 0.2 m"),
+                                        ("V", "V_surface", "potential of 4500 V")],
+        "Re -> R": [("Re", "R", "radius of 600 km")],
+        "Q, R -> Q_shell, R_shell": [("Q", "Q_shell", "2e-6 C"),
+                                     ("R", "R_shell", "radius 0.05 m")],
+        "I_total -> I": [("I_total", "I", "steady 0.004 A")],
+    }
+    stub = StubLLM({texts[c]: {"knowns": kn, "unknowns": un, "topic_hint": None}
+                    for c, (kn, un) in replies.items()})
+    parsed = {c: parse_problem(texts[c], stub) for c in texts}
+    found = {"origin": "model", "status": "grounded", "basis": "source"}
+
+    cases = {}
+    cases["R -> R_dc: asked R renamed"] = (parsed["R -> R_dc"]["unknowns"], ["R_dc"])
+    cases["R, V -> R_sphere: asked Q renamed"] = (
+        parsed["R, V -> R_sphere, V_surface"]["unknowns"], ["Q_sphere"])
+    for c, pairs in moves.items():
+        p = parsed[c]
+        for old, new, quote in pairs:
+            cases[f"{c}: {new} holds its quote"] = (p["sources"].get(new), quote)
+            if old != new:
+                cases[f"{c}: no stale {old}"] = (old in p["sources"], False)
+            cases[f"{c}: {new} grounded from its quote"] = (p["grounding"].get(new), found)
+    d = parsed["v2 dropped"]
+    cases["v2 dropped: reported, quote kept under v2"] = (
+        (d["normalization"]["dropped"], "v2" in d["knowns"], d["sources"].get("v2")),
+        ({"v2": 0}, False, "stationary"))
+    bad = parsed["quote not in text"]
+    cases["quote not in text: V (from V0) still flagged"] = (
+        (bad["sources"].get("V"), bad["grounding"]["V"]["status"]),
+        ("9 V supply", "not_grounded"))
+
+    wrong = {name: got for name, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: V0 -> V, R -> R_dc, R/V -> R_sphere/V_surface, "
+                  "Re -> R, Q/R -> Q_shell/R_shell, I_total -> I keep their quote and ground "
+                  "from it; dropped v2 keeps its own; a quote not in the text stays flagged")
+
+
 def dev_parse_names_rules():
     """Names a real model parse used on DEV problems (replayed offline) reach the card:
     Re for an escape speed, Q / R for a charged shell, I_total for a DC resistance. Each
@@ -3663,6 +3752,7 @@ if __name__ == "__main__":
     check("grounded parse and grade", grounded_parse_and_grade)
     check("battery replays offline", battery_offline_rules)
     check("alternative parses reach the card", alt_parse_naming_rules)
+    check("renamed values keep their source", renamed_sources_rules)
     check("DEV parse names reach the card", dev_parse_names_rules)
     print("\nAuth invariants")
     check("Supabase token rules", supabase_token_rules)
