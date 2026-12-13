@@ -2588,6 +2588,369 @@ def unused_quantity_rules():
                   "/parse and /grade refuse it; units, labels, years, %, cm->m, g, repeats "
                   "quiet; 0/23 battery parses flagged")
 
+def _battery_parsed(with_solution=False):
+    """Every hand-written correct battery parse and alternative, parsed against its own
+    question (no model): [(case id, parsed, solution or None)]."""
+    import json as _json
+    from parse import parse_problem
+    from pipeline import solve_physics_problem
+    sys.path.insert(0, HERE)
+    import battery_offline
+    battery, parses = battery_offline.load()
+    out = []
+    for case in battery:
+        fixture = parses[case["id"]]
+        for p in [fixture["parse"]] + [a["parse"] for a in fixture.get("alternatives", [])]:
+            parsed = parse_problem(case["question"], lambda prompt: _json.dumps(p))
+            sol = (solve_physics_problem("ci", case["question"], parsed["knowns"],
+                                         parsed["unknowns"], parsed.get("topic_hint"))
+                   if with_solution else None)
+            out.append((case["id"], parsed, sol))
+    return len(battery), out
+
+
+def _setup_rule_server(text, stub_trigger, wrong, fixed, wanted, answer):
+    """/parse and /grade on one problem, for the three setup rules: the wrong parse is
+    refused on both paths with a reason holding `wanted`, and the fixed parse is graded.
+    `answer` is a student answer for the fixed parse. Returns {case: (got, want)}."""
+    import json as _json
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import server
+    from parse import StubLLM
+    cases = {}
+    real_llm = server._llm
+    try:
+        for label, parse_ in (("wrong", wrong), ("fixed", fixed)):
+            stub = StubLLM({stub_trigger: parse_})
+            server._llm = lambda: stub
+            setup = server.api_parse({"query": text})
+            if label == "wrong":
+                cases["/parse, wrong parse: not gradable, reason given"] = (
+                    (setup["gradable"], wanted in (setup["reason"] or "")), (False, True))
+                knowns = {k: (v["value"] if isinstance(v, dict) else v)
+                          for k, v in parse_["knowns"].items()}
+                g = server.api_grade({"query": text, "student_answer": answer,
+                                      "parsed": {"knowns": knowns,
+                                                 "unknowns": parse_["unknowns"],
+                                                 "topic_hint": parse_.get("topic_hint")}})
+                cases["/grade with parsed, wrong parse: not assessable, reason given"] = (
+                    (g["assessment"], wanted in (g["feedback"] or "")),
+                    ("not_assessable", True))
+            else:
+                cases["/parse, fixed parse: gradable"] = (setup["gradable"], True)
+                g = server.api_grade({"query": text, "student_answer": answer,
+                                      "parsed": setup["parsed"]})
+                cases["/grade with parsed, fixed parse: graded"] = (
+                    g["assessment"] != "not_assessable", True)
+    finally:
+        server._llm = real_llm
+    return cases
+
+
+def card_unused_rules():
+    """A known the problem gives and the parse kept, but the solved card does not take,
+    means the parse probably misread what is asked: Needs review, naming the value.
+    Held-out checkpoint shape (2026-12-13): a solenoid's current was parsed, the question
+    asked for the stored energy, the parse asked for the inductance, and the inductance
+    card answered from the other three values under a Verified badge. Our own wording and
+    numbers here, never the benchmark's."""
+    import json as _json
+    from event_log import EventLog
+    from grounding import card_unused_names
+    from physics_mode import PhysicsEngineMode, card_unused_knowns
+
+    def run(text, knowns, unknowns, topic, log=None):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": topic})
+        return PhysicsEngineMode(llm=lambda prompt: reply, event_log=log).solve(text, "s1")
+
+    cases = {}
+    solenoid = ("A long air-core solenoid is 0.8 m long, has a radius of 3 cm and 600 turns, "
+                "and carries a current of 1500 A. Find the magnetic energy stored in it.")
+    log = EventLog()
+    r = run(solenoid, {"l_coil": 0.8, "r_coil": 0.03, "N_turns": 600, "I": 1500},
+            ["L_self"], "E&M", log=log)
+    cases["solenoid current left out -> needs review, answer shown, value named"] = (
+        (r.verification, r.answer is not None, r.card_id,
+         "the problem gives I = 1500 A, but the formula used does not need it; check what "
+         "is being asked" in (r.explanation or "")),
+        ("needs_review", True, "EM-IND-SOLENOID", True))
+    cases["the named value stays out of the event log"] = (
+        "1500 A" in _json.dumps(log.events, default=str), False)
+
+    # The same shape where the fix has a card: the string's linear density is parsed,
+    # the wave-speed card ignores it, and the question asks for the hanging weight. The
+    # question has no quantity word, so this rule alone decides the badge.
+    string = ("A string 1.2 m long, fixed at both ends, has a linear density of 5 g/m. "
+              "Driven at 150 Hz it vibrates in its second harmonic, with a weight hanging "
+              "over a pulley at its far end. How heavy must the hanging weight be?")
+    knowns = {"L_string": 1.2, "mu_linear": 0.005, "f": 150, "n_harmonic": 2}
+    r = run(string, knowns, ["v"], "Mechanics")
+    cases["string: density left out -> needs review, this reason only"] = (
+        (r.verification, r.answer is not None,
+         r.explanation.split("Not marked verified because ")[-1]),
+        ("needs_review", True, "the problem gives mu_linear = 5 g/m, but the formula used "
+                               "does not need it; check what is being asked."))
+    r = run(string, knowns, ["m_hang"], "Mechanics")
+    cases["string: fixed parse (hanging mass asked) -> verified"] = (
+        (r.verification, r.card_id), ("verified", "WAVE-STRING-TENSION"))
+
+    # Must stay quiet.
+    quiet = [
+        # an engine constant the model restated, on a card that does not take it
+        ("restated constant", "A 1.5 V cell drives 3 mA through a resistor on Earth "
+         "(g = 9.8 m/s^2). Find the resistance.", {"V": 1.5, "I": 0.003, "g": 9.8},
+         ["R_dc"], "E&M"),
+        # a model value that is not written in the problem (grounding's business)
+        ("unwritten model value", "A proton moves at 2e6 m/s at right angles to a 0.5 T "
+         "field. Find the radius of its path.", {"v": 2e6, "B": 0.5, "theta_deg": 90},
+         ["r"], "E&M"),
+        # a known only ANOTHER output of the same card uses (the tube's diameter feeds the
+        # energy per wavelength, not the energy density asked)
+        ("another output's input", "Sound of intensity 0.02 W/m^2 travels at 340 m/s and "
+         "500 Hz along a tube 0.1 m across. Find the average energy density.",
+         {"I_wave": 0.02, "v_wave": 340, "f": 500, "d_tube": 0.1}, ["u_avg"], "Mechanics"),
+        # one value under two names
+        ("same value twice", "A cart starts at 2 m/s and speeds up at 3 m/s^2 for 4 s. "
+         "Find its final speed.", {"v0": 2, "a": 3, "t": 4, "t_flight": 4}, ["v"],
+         "Mechanics"),
+        # a name the engine cannot place: the unplaced-name rule reports it instead
+        ("unplaced name", "A cart starts at 2 m/s and speeds up at 3 m/s^2 for 4 s; it "
+         "is 7 m long. Find its final speed.", {"v0": 2, "a": 3, "t": 4, "cart_len": 7},
+         ["v"], "Mechanics"),
+        # a mass on a mechanics card that takes no mass: it cancels
+        ("mass that cancels", "A 30 kg child sits on a disk turning at 1.5 rad/s; the "
+         "friction coefficient is 0.5. How far out can the child sit?",
+         {"m": 30, "omega": 1.5, "mu": 0.5}, ["r"], "Mechanics"),
+        # the normalization drops a stationary second cart's v2 = 0
+        ("dropped by normalization", "A 3 kg cart at 4 m/s sticks to a stationary 5 kg "
+         "cart, which was at 0 m/s. Find the final velocity.",
+         {"m1": 3, "v1": 4, "m2": 5, "v2": 0}, ["vf"], "Mechanics"),
+    ]
+    for what, text, kn, unk, topic in quiet:
+        r = run(text, kn, unk, topic)
+        cases[f"quiet: {what}"] = ("formula used does not need" in (r.explanation or ""),
+                                   False)
+    # The pure selection: names in `skip` and values the card takes are never reported.
+    grounded = {"origin": "model", "status": "grounded", "basis": "source"}
+    cases["selection: unplaced name skipped, constant skipped"] = (
+        card_unused_names({"a": 1, "zz": 5, "g": 9.8}, {"a": grounded, "zz": grounded,
+                                                        "g": grounded}, ["a"], ["zz"]), [])
+    cases["selection: not on a declined or ambiguous route"] = (
+        card_unused_knowns({"route": "no_deterministic_path"}, {"x": 1}, {"x": grounded}), [])
+
+    cases.update(_setup_rule_server(
+        string, "hanging weight",
+        {"knowns": knowns, "unknowns": ["v"], "topic_hint": "Mechanics"},
+        {"knowns": knowns, "unknowns": ["m_hang"], "topic_hint": "Mechanics"},
+        "mu_linear = 5 g/m", {"m_hang": 16.5}))
+
+    n, parsed_all = _battery_parsed(with_solution=True)
+    fired = [(cid, card_unused_knowns(sol, p["knowns"], p["grounding"],
+                                      p["normalization"]["unrecognized"]))
+             for cid, p, sol in parsed_all]
+    fired = [f for f in fired if f[1]]
+    cases["battery correct parses: none flagged"] = ((n, fired), (23, []))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("solenoid current / string density left out -> Needs review naming the "
+                  "value, answer shown; fixed parse Verified; constants, unwritten values, "
+                  "another output's input, repeats, cancelling mass, dropped v2, unplaced names quiet; "
+                  "/parse and /grade refuse it; 0/23 battery parses flagged")
+
+
+def question_word_rules():
+    """The question's quantity word must fit an asked unknown's unit: "energy" asked and
+    an inductance (H) solved for means the parse misread the question. Same checkpoint
+    shape as card_unused_rules. Conservative: compounds, describing words, several asked
+    quantities and ratio questions stay quiet."""
+    import json as _json
+    from grounding import question_mismatch, question_reason
+    from physics_mode import PhysicsEngineMode
+
+    def run(text, knowns, unknowns, topic):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": topic})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    cases = {}
+    solenoid = ("A long air-core solenoid is 0.8 m long, has a radius of 3 cm and 600 turns, "
+                "and carries a current of 1500 A. Find the magnetic energy stored in it.")
+    r = run(solenoid, {"l_coil": 0.8, "r_coil": 0.03, "N_turns": 600, "I": 1500},
+            ["L_self"], "E&M")
+    cases["solenoid: energy asked, inductance solved -> needs review, answer shown"] = (
+        (r.verification, r.answer is not None,
+         "the question asks for energy, but the engine solved for L_self (H); check what "
+         "is being asked" in (r.explanation or "")),
+        ("needs_review", True, True))
+
+    # The same shape where the fix has a card, and this rule alone decides the badge.
+    caps = ("Four 2 µF capacitors are connected in parallel across a 150 V supply. "
+            "Find the energy stored.")
+    knowns = {"n_caps": 4, "C_each": 2e-6, "V": 150}
+    r = run(caps, knowns, ["C_eq"], "E&M")
+    cases["capacitors: energy asked, capacitance solved -> needs review, this reason only"] = (
+        (r.verification, r.answer is not None,
+         r.explanation.split("Not marked verified because ")[-1]),
+        ("needs_review", True, "the question asks for energy, but the engine solved for "
+                               "C_eq (F); check what is being asked."))
+    r = run(caps, knowns, ["U_cap"], "E&M")
+    cases["capacitors: fixed parse (energy asked) -> verified"] = (r.verification, "verified")
+
+    quiet = [
+        ("several asked quantities", "Two blocks of 4 kg and 6 kg hang over a pulley. Find "
+         "the acceleration and the tension.", ["a", "T"]),
+        ("the time at which", "What is the position at the time at which the speed is "
+         "zero?", ["s"]),
+        ("energy conservation", "What does energy conservation give for the spring's "
+         "compression?", ["x"]),
+        ("energy conservation, condition", "Using energy conservation, find how fast the "
+         "block moves at the bottom.", ["v"]),
+        ("energy density", "Find the average energy density of the wave.", ["u_avg"]),
+        ("force per unit area", "Calculate the electric force per unit area on the "
+         "shell.", ["p_shell"]),
+        ("angular velocity", "Find the angular velocity after 5 s.", ["omega"]),
+        ("describing word", "What is the angle between the velocity vector and the "
+         "ground?", ["theta_deg"]),
+        ("per metre", "Calculate the capacitance and inductance per meter.",
+         ["C_per_m", "L_per_m"]),
+        ("ratio question", "By what factor does the capacitance change?", ["L_self"]),
+        ("dimensionless answer", "What is the quality factor of the energy decay?",
+         ["Q_factor"]),
+        ("unknown name", "Find the energy.", ["mystery_quantity"]),
+        ("time constant", "Find the time constant of the circuit.", ["tau"]),
+        ("condition clause", "Find the tension when the current is 3 A.", ["T"]),
+        ("quantity word outside the question", "The current is 3 A and the energy is "
+         "2 J. Find the resistance.", ["R_dc"]),
+    ]
+    for what, text, unknowns in quiet:
+        cases[f"quiet: {what}"] = (question_mismatch(text, unknowns), None)
+    cases["message names the word and the unknown"] = (
+        question_reason({"words": ["energy"], "asked": [["L_self", "H"]]}),
+        "the question asks for energy, but the engine solved for L_self (H); check what "
+        "is being asked")
+
+    cases.update(_setup_rule_server(
+        caps, "capacitors are connected",
+        {"knowns": knowns, "unknowns": ["C_eq"], "topic_hint": "E&M"},
+        {"knowns": knowns, "unknowns": ["U_cap"], "topic_hint": "E&M"},
+        "asks for energy", {"U_cap": 0.09}))
+
+    n, parsed_all = _battery_parsed()
+    fired = [(cid, p["question_mismatch"]) for cid, p, _ in parsed_all
+             if p["question_mismatch"]]
+    cases["battery correct parses: none flagged"] = ((n, fired), (23, []))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("energy asked, L_self or C_eq solved -> Needs review naming both, answer "
+                  "shown; fixed parse Verified; compounds, describing words, several "
+                  f"asked, ratio questions quiet ({len(quiet)} cases); /parse and /grade "
+                  "refuse it; 0/23 battery parses flagged")
+
+
+def stated_ratio_rules():
+    """A ratio the problem states ("√3/2 times the undamped frequency", "twice the",
+    "half of") counts as a given value: left out by the parse, it means Needs review.
+    Held-out checkpoint shape (2026-12-13): a damped oscillator's frequency ratio was
+    left out and the critical-damping card answered under a Verified badge. Our own
+    wording and numbers here."""
+    import json as _json
+    from event_log import EventLog
+    from grounding import ratio_reason, stated_ratios, unused_ratios
+    from parse import parse_problem
+    from physics_mode import PhysicsEngineMode
+
+    def run(text, knowns, unknowns, log=None):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply, event_log=log).solve(text, "s1")
+
+    cases = {}
+    damped = ("A 2 kg block on a spring of constant 18 N/m moves through a viscous liquid. "
+              "Its damped angular frequency is √3/2 times the undamped angular frequency. "
+              "Find the damping coefficient.")
+    log = EventLog()
+    r = run(damped, {"m": 2, "k": 18}, ["c_damp"], log=log)
+    cases["damped ratio left out -> needs review, answer shown, ratio named"] = (
+        (r.verification, r.answer is not None, r.card_id,
+         r.explanation.split("Not marked verified because ")[-1]),
+        ("needs_review", True, "SHM-CRITICAL-DAMPING",
+         "the problem states a ratio (√3/2 times …) that the parse did not use."))
+    cases["the ratio stays out of the event log"] = (
+        "√3/2" in _json.dumps(log.events, default=str, ensure_ascii=False), False)
+
+    # The same shape where the fix has a card: "3 times its fundamental" read as the
+    # fundamental (n = 1, which the word "fundamental" grounds) instead of n = 3.
+    harmonic = ("A 0.6 m string fixed at both ends is driven at 450 Hz, which is 3 times its "
+                "fundamental frequency. Find the speed of waves on the string.")
+    r = run(harmonic, {"L_string": 0.6, "f": 450, "n_harmonic": 1}, ["v"])
+    cases["harmonic ratio left out -> needs review, 3 named"] = (
+        (r.verification, "the problem states a ratio (3 times …)" in r.explanation),
+        ("needs_review", True))
+    r = run(harmonic, {"L_string": 0.6, "f": 450, "n_harmonic": 3}, ["v"])
+    cases["harmonic: fixed parse (n = 3) -> verified"] = (
+        (r.verification, r.answer), ("verified", {"v": 180.0, "lambda_": r.answer["lambda_"]}))
+
+    quiet = [
+        ("twice as a count", "The bell rings twice as many times as the clock; each ring "
+         "lasts 2 s.", {"t": 2}),
+        ("N times as a count", "The ball bounces 3 times before it stops 4 m away.",
+         {"s": 4}),
+        ("passes twice", "It passes the marker twice, at 3 m/s.", {"v": 3}),
+        ("ratio as its own value", "The energy falls to half of its initial value in "
+         "2 s.", {"energy_fraction": 0.5, "t_decay": 2}),
+        ("loses a third", "It loses a third of its energy in 2 s.",
+         {"energy_fraction": 2 / 3, "t_decay": 2}),
+        ("ratio folded into a value", "Cart B moves at twice the speed of cart A, which "
+         "moves at 4 m/s.", {"v": 8}),
+        ("expression folded into a value", "The spring is √3/2 times as stiff as a "
+         "24 N/m spring.", {"k": 20.785}),
+        ("first half of the trip", "It covers the first half of the trip at 3 m/s.",
+         {"v": 3}),
+        ("power of ten, not a ratio", "Its mass is 7.35 \\times 10^{22} kg.", {"M": 7.35e22}),
+        ("harmonic used", "Driven at 450 Hz, 3 times its fundamental.",
+         {"f": 450, "n_harmonic": 3}),
+    ]
+    for what, text, knowns in quiet:
+        cases[f"quiet: {what}"] = (unused_ratios(text, knowns), [])
+    cases["'3 times larger' reads as 3 or 4"] = (
+        [r_.values for r_ in stated_ratios("It is 3 times larger than the moon.")],
+        [(3.0, 4.0)])
+    cases["\\frac ratio is read"] = (
+        [round(r_.values[0], 4) for r_ in stated_ratios(
+            "Its frequency is \\(\\frac{\\sqrt{3}}{2}\\) times the natural frequency.")],
+        [0.866])
+    cases["message names the ratio"] = (
+        ratio_reason(["√3/2 times …"]),
+        "the problem states a ratio (√3/2 times …) that the parse did not use")
+    cases["parse reports the ratio"] = (
+        parse_problem(damped, lambda prompt: _json.dumps(
+            {"knowns": {"m": 2, "k": 18}, "unknowns": ["c_damp"]}))["unused_ratios"],
+        ["√3/2 times …"])
+
+    cases.update(_setup_rule_server(
+        harmonic, "fundamental frequency",
+        {"knowns": {"L_string": 0.6, "f": 450, "n_harmonic": 1}, "unknowns": ["v"],
+         "topic_hint": "Mechanics"},
+        {"knowns": {"L_string": 0.6, "f": 450, "n_harmonic": 3}, "unknowns": ["v"],
+         "topic_hint": "Mechanics"},
+        "3 times", {"v": 180.0}))
+
+    n, parsed_all = _battery_parsed()
+    fired = [(cid, p["unused_ratios"]) for cid, p, _ in parsed_all if p["unused_ratios"]]
+    cases["battery correct parses: none flagged"] = ((n, fired), (23, []))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, ("√3/2 and '3 times' ratios left out -> Needs review naming the ratio, "
+                  f"answer shown; fixed parse Verified; counts, folded ratios, halves "
+                  f"of a trip, powers of ten quiet ({len(quiet)} cases); /parse and /grade "
+                  "refuse it; 0/23 battery parses flagged")
+
+
 def physical_sense_rules():
     """Negative inputs, missing units and faster-than-light answers are never Verified,
     and say why; zero, LaTeX units and 'starts from rest' are not flagged."""
@@ -3638,6 +4001,9 @@ if __name__ == "__main__":
     check("odd angles solve", odd_angle_rules)
     check("review badge rules", review_badge_rules)
     check("parse used every given quantity", unused_quantity_rules)
+    check("card used every parsed value", card_unused_rules)
+    check("question asks for the solved quantity", question_word_rules)
+    check("stated ratios count as given", stated_ratio_rules)
     check("physical sense rules", physical_sense_rules)
     check("ampere counts as a unit", ampere_unit_rules)
     check("grounding rules", grounding_rules)
