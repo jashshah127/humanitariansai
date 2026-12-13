@@ -12,7 +12,9 @@ written in the problem, after the conversion the unit written next to that numbe
 justifies (none if there is no unit). The known's quoted source phrase is checked first;
 if the phrase is not in the text, or holds no number at all, every number in the text is
 used instead. The tolerance is small (REL_TOL) so rounding passes but a power-of-ten error
-does not -- and a power of ten with no unit to justify it is never grounded.
+does not -- and a power of ten with no unit to justify it is never grounded. A small
+whole number (0, 1, 2...) taken from the whole text must also be written there as the
+right kind of quantity, or be supplied by a word rule: see WORD_VALUE_MAX.
 
 Two things written in words or symbols also count as written numbers, each kept narrow:
   * a harmonic named in words ("fundamental" -> 1, "third harmonic" -> 3), and ONLY for
@@ -51,7 +53,7 @@ import re
 from collections import namedtuple
 
 from sanity import NONNEGATIVE
-from variable_glossary import CONSTANTS, NAMED_OBJECTS, _found_objects
+from variable_glossary import CONSTANTS, GLOSSARY, NAMED_OBJECTS, _found_objects
 
 # Relative tolerance. 1% lets 9.81 stand for 9.8 and 2.54 cm for 0.0254 m; a power of
 # ten is 900% off, so it can never pass.
@@ -245,9 +247,11 @@ _LATEX_SPACE = re.compile(r"\\[,;:! ]|[~$]")
 # value is the magnitude. signed carries a minus sign written right before the number;
 # only Celsius readings use it (-10 °C is 263.15 K, not 283.15 K). only, when set, is
 # the set of variable names the reading may ground (harmonic words); None means any.
-# negative is the stricter reading _written_negative() makes for the sign check.
-_Num = namedtuple("_Num", "start core_end value factors celsius signed only negative",
-                  defaults=(None, False))
+# negative is the stricter reading _written_negative() makes for the sign check. mark says
+# what was written right after the number: "unit" (a unit this module reads), "%" or ""
+# (nothing: a bare count, a label, "0 <= t"); only the word-value rule below reads it.
+_Num = namedtuple("_Num", "start core_end value factors celsius signed only negative mark",
+                  defaults=(None, False, ""))
 
 
 def _scan_copy(text):
@@ -461,8 +465,9 @@ def _numbers_in_scan(scan):
             signed = -magnitude if _minus_before(scan, m.start()) else magnitude
             negative = _written_negative(scan, m.start(), core_end,
                                          pc is not None or (unit is not None and unit[0]))
+            mark = "%" if pc else ("unit" if unit is not None else "")
             out.append(_Num(m.start(), core_end, magnitude, factors, celsius, signed,
-                            None, negative))
+                            None, negative, mark))
         pos = max(end, m.end())
     return out
 
@@ -559,16 +564,16 @@ def _extract_extras(scan):
             value = value / d if d and math.isfinite(d) else float("nan")
         if not math.isfinite(value) or value == 0:
             continue
-        factors, celsius, has_unit = (1.0,), False, False
+        factors, celsius, has_unit, mark = (1.0,), False, False, ""
         if _PERCENT.match(scan, end):
-            factors, has_unit = (0.01,), True
+            factors, has_unit, mark = (0.01,), True, "%"
         else:
             unit = _unit(scan, end)
             if unit is not None:
-                factors, celsius, has_unit = unit[0], unit[1], bool(unit[0])
+                factors, celsius, has_unit, mark = unit[0], unit[1], bool(unit[0]), "unit"
         signed = -value if _minus_before(scan, m.start()) else value
         out.append(_Num(m.start(), end, value, factors, celsius, signed, None,
-                        _written_negative(scan, m.start(), end, has_unit)))
+                        _written_negative(scan, m.start(), end, has_unit), mark))
     out.sort(key=lambda n: n.start)
     return out
 
@@ -684,8 +689,80 @@ def _number(value):
     return v if math.isfinite(v) else None
 
 
-def _check_one(name, value, source, numbers, starts, phrases):
-    """numbers and starts are (plain numbers, extras) pairs; see check_grounding."""
+# ---------------------------------------------------------------------------
+# Word values: a small whole number grounded only by a stray number
+# ---------------------------------------------------------------------------
+# DEV replay (2026-12-13): n_harmonic = 1, which the model took from "forms a single
+# antinode", was grounded by the 1 in "1 m"; Y_term = 0, from "open-circuited", by the 0
+# in "0 <= t". The model's quote held no number, so the check fell back to the whole
+# text, where a small whole number nearly always turns up by chance. Such a value -- a
+# whole number with |v| <= WORD_VALUE_MAX -- is grounded by the text only when
+#   (a) the model's quote holds the number and is in the text (basis "source", as before);
+#   (b) the text writes the number as a quantity of the variable's KIND (below); or
+#   (c) a word rule found in the text supplies exactly this value (a named object, e.g.
+#       "fundamental" -> n_harmonic = 1): basis "word_rule".
+# Otherwise it is not grounded, code "wrong_kind_of_number", which gives the usual
+# Needs-review reason. Kinds, from the glossary unit of the variable:
+#   harmonic  HARMONIC_QUANTITIES: a harmonic word ("third harmonic", "fundamental"), or a
+#             number with no unit next to a harmonic, mode, loop or antinode word ("3rd
+#             harmonic", "mode 2", "3 loops", "n = 3", "3 times its fundamental"). Never a
+#             measurement ("1 m"). Not an overtone word: the 2 in "2nd overtone" is not the
+#             harmonic number;
+#   count     glossary unit "dimensionless": a number with no unit, or a percentage;
+#   measure   any other glossary unit: a number with a unit this module reads. A bare
+#             number ("0 <= t", the "1," of a piecewise pulse) is not a measurement.
+# A name the glossary does not know keeps the old rule, since its kind is unknown.
+WORD_VALUE_MAX = 10
+_HARMONIC_NEXT = re.compile(
+    r"(?:st|nd|rd|th)?[\s-]{0,3}(?:harmonic|mode|loop|antinode)s?\b"
+    r"|\s{1,3}times\s{1,3}(?:(?:its|the|their)\s{1,3})?fundamental\b", re.IGNORECASE)
+_HARMONIC_BEFORE = re.compile(
+    r"(?:\b(?:harmonic|mode)(?:\s{1,3}number)?\s{1,3}|\bn\s{0,2}=\s{0,2})$", re.IGNORECASE)
+
+
+def _value_kind(name):
+    """"harmonic", "count", "measure", or None when the glossary does not know the name."""
+    if name in HARMONIC_QUANTITIES:
+        return "harmonic"
+    unit = (GLOSSARY.get(name) or {}).get("unit") if isinstance(name, str) else None
+    if not unit:
+        return None
+    return "count" if unit == "dimensionless" else "measure"
+
+
+def _small_whole(v):
+    return v == int(v) and abs(v) <= WORD_VALUE_MAX
+
+
+class _WordContext:
+    """The scanned text, and the named objects in it, worked out only when needed."""
+
+    def __init__(self, text, scan):
+        self.text, self.scan, self._found = text, scan, None
+
+    def right_kind(self, kind, name, num):
+        if kind == "harmonic":
+            if num.only is not None:
+                return name in num.only
+            return num.mark == "" and bool(
+                _HARMONIC_NEXT.match(self.scan, num.core_end)
+                or _HARMONIC_BEFORE.search(self.scan, max(0, num.start - 24), num.start))
+        if kind == "count":
+            return num.mark in ("", "%")
+        return num.mark == "unit"
+
+    def word_rule(self, name, v):
+        """Do the named objects in the text offer exactly `v` for `name`?"""
+        if self._found is None:
+            self._found = _found_objects(self.text) if self.text else {}
+        offers = [NAMED_OBJECTS[k]["values"].get(name) for k in sorted(self._found)]
+        offers = [x for x in (_number(o) for o in offers if o is not None) if x is not None]
+        return bool(offers) and all(_close(v, o, 1e-12) for o in offers)
+
+
+def _check_one(name, value, source, numbers, starts, phrases, words=None):
+    """numbers and starts are (plain numbers, extras) pairs; see check_grounding. words is
+    the _WordContext for the word-value rule (None: rule not applied)."""
     v = _number(value)
     if v is None:
         return {"origin": "model", "status": "not_grounded", "code": "no_matching_number"}
@@ -700,6 +777,18 @@ def _check_one(name, value, source, numbers, starts, phrases):
                         if n.only is None or name in n.only])
         if in_phrase:   # a phrase with no number in it falls back to the whole text
             pool, basis = in_phrase, "source"
+    kind = _value_kind(name) if basis == "text" and _small_whole(v) else None
+    if kind is not None and words is not None:
+        # A small whole number from the whole text must be written as this kind of
+        # quantity, or be what a word rule in the text supplies. See WORD_VALUE_MAX.
+        kept = [n for n in pool if words.right_kind(kind, name, n)]
+        if _matches(name, v, kept):
+            pool = kept
+        elif words.word_rule(name, v):
+            return {"origin": "model", "status": "grounded", "basis": "word_rule"}
+        elif _matches(name, v, pool):
+            return {"origin": "model", "status": "not_grounded",
+                    "code": "wrong_kind_of_number"}
     if name in SIGN_CHECKED and v >= 0:
         # Celsius readings already carry their sign into the kelvin value.
         negatives = [n for n in pool if n.negative and not n.celsius]
@@ -731,9 +820,11 @@ def check_grounding(problem_text, knowns, sources=None, provenance=None):
 
     Returns {name: entry}, names sorted, where entry is one of
         {"origin": o, "status": "exempt"}
-        {"origin": "model", "status": "grounded", "basis": "source"|"text"|"engine_constant"}
+        {"origin": "model", "status": "grounded",
+         "basis": "source"|"text"|"word_rule"|"engine_constant"}
         {"origin": "model", "status": "not_grounded",
-         "code": "no_matching_number"|"off_by_power_of_ten"|"sign_dropped"}
+         "code": "no_matching_number"|"off_by_power_of_ten"|"sign_dropped"
+                 |"wrong_kind_of_number"}
     Entries hold no problem text, no phrase and no value."""
     text = problem_text if isinstance(problem_text, str) else ""
     sources = sources if isinstance(sources, dict) else {}
@@ -745,6 +836,7 @@ def check_grounding(problem_text, knowns, sources=None, provenance=None):
     plain, extras = _numbers_in_scan(scan), _extract_extras(scan)
     numbers = (plain, extras)
     starts = ([n.start for n in plain], [n.start for n in extras])
+    words = _WordContext(text, scan)
     phrases = _Phrases(text) if any(isinstance(s, str) and s.strip()
                                     for s in sources.values()) else None
     out = {}
@@ -754,7 +846,7 @@ def check_grounding(problem_text, knowns, sources=None, provenance=None):
             out[name] = {"origin": origin, "status": "exempt"}
             continue
         out[name] = _check_one(name, knowns[name], sources.get(name), numbers, starts,
-                               phrases)
+                               phrases, words)
     return out
 
 
