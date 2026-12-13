@@ -33,7 +33,8 @@ from variable_glossary import (
     inject_named_objects,
     GLOSSARY,
 )
-from grounding import check_grounding, expression_value, unused_quantities
+from grounding import (check_grounding, expression_value, question_mismatch, unused_quantities,
+                       unused_ratios)
 
 # The problem text goes between these two lines. A student can type anything, including
 # these markers, so _fence() shortens every run of 3+ angle brackets in the text first:
@@ -398,6 +399,12 @@ def parse_problem(raw_problem, llm):
         unused_given [text, ...]           -- grounding.unused_quantities(): values the
                                               problem gives with a unit ("5.7 m/s") that
                                               no known uses. Problem text: keep out of logs
+        unused_ratios [text, ...]          -- grounding.unused_ratios(): ratios the problem
+                                              states ("√3/2 times …") that no known uses.
+                                              Problem text: keep out of logs
+        question_mismatch {words, asked} | None -- grounding.question_mismatch(): the
+                                              question's quantity word ("energy") fits no
+                                              asked unknown's unit. Names and fixed words
         raw         the model's own JSON, kept for debugging
     """
     prompt = PARSE_PROMPT.format(glossary=glossary_for_prompt(), problem=_fence(raw_problem))
@@ -499,6 +506,10 @@ def parse_problem(raw_problem, llm):
     # The reverse check: a quantity the problem gives that the parse left out entirely
     # (a second ball's speed) means the answer may be for a different problem.
     unused_given = unused_quantities(raw_problem, knowns)
+    # The same for a ratio written in words or as an expression ("√3/2 times the
+    # undamped frequency"), and the question's quantity word against what the parse asked.
+    ratios_left = unused_ratios(raw_problem, knowns)
+    mismatch = question_mismatch(raw_problem, unknowns)
 
     return {
         "knowns": knowns,
@@ -515,6 +526,8 @@ def parse_problem(raw_problem, llm):
         "provenance": provenance,
         "grounding": grounding,
         "unused_given": unused_given,
+        "unused_ratios": ratios_left,
+        "question_mismatch": mismatch,
         "notes": payload.get("notes", ""),
         "raw": payload,
     }

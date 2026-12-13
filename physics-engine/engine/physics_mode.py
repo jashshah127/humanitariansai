@@ -36,7 +36,9 @@ from pipeline import solve_physics_problem,symbolic_latex
 from event_log import EventLog
 import sanity
 from formula_kb import ALL_CARDS
-from grounding import ungrounded, reason_text, unused_reason
+from grounding import (ungrounded, reason_text, unused_reason, known_display,
+                       card_unused_names, card_unused_reason, question_reason, ratio_reason)
+from variable_glossary import GLOSSARY
 
 _CARDS_BY_ID = {c.id: c for c in ALL_CARDS}
 
@@ -228,6 +230,43 @@ def grounding_blockers(solution, grounding):
     return ungrounded(grounding, used)
 
 
+def card_unused_knowns(solution, knowns, grounding, unrecognized=()):
+    """Knowns the problem gives that the card behind a single-card answer does not take,
+    sorted. A card consumes its required_knowns: every input any of its outputs uses, so a
+    known another output of the same card needs is never reported. Only knowns that are
+    plainly problem-given count: supplied by the model AND written in the problem
+    (grounding status "grounded" from the source phrase or the text). So left out are
+    injected constants and named-object fills (exempt), constants the model restated,
+    values the normalization dropped (gone from knowns), names it could not place (rule 2
+    already reports them), symbols, and a value equal to one the card does take (the same
+    quantity under a second name).
+
+    One more, because a mass is the classic given that cancels: a mass (glossary unit kg)
+    is not reported when the card is a mechanics card that takes no mass at all. Its
+    answer is mass-independent by the physics (friction mu m g = m w^2 r, an incline, a
+    pendulum, a projectile); UGPhysics DEV 1536 gives the child's 50 kg and asks for the
+    radius. A mass unused by a card that does take one (a second body's) is still reported."""
+    if (solution or {}).get("route") != "deterministic_script":
+        return []
+    card = _CARDS_BY_ID.get((solution.get("retrieve") or {}).get("matched"))
+    if card is None:
+        return []
+    skip = set(unrecognized or ())
+    if card.topic == "Mechanics" and not any(_unit(n) == "kg" for n in card.required_knowns):
+        skip |= {n for n in (knowns or {}) if _unit(n) == "kg"}
+    return card_unused_names(knowns, grounding, card.required_knowns, skip)
+
+
+def _unit(name):
+    return (GLOSSARY.get(name) or {}).get("unit")
+
+
+def card_unused_text(solution, knowns, names):
+    """The reason for card_unused_knowns(), naming each value as the problem writes it."""
+    text = (solution or {}).get("raw_problem") or ""
+    return card_unused_reason([known_display(text, n, knowns.get(n)) for n in names])
+
+
 def review_reasons(solution, parsed):
     """Why a single-card answer must NOT carry the Verified badge, or [] if it may.
 
@@ -241,6 +280,13 @@ def review_reasons(solution, parsed):
     4. The reverse: the problem gives a quantity with a unit that no parsed known uses
        (grounding.unused_quantities). Problem 1565's parse dropped the second ball's
        5.7 m/s and 60 degrees entirely, so rule 2 never saw them.
+    5. The card left out a known the problem gives (card_unused_knowns): a solenoid's
+       current was parsed, the inductance card ignored it, and the question had asked
+       for the stored energy.
+    6. The question's quantity word fits no asked unknown's unit
+       (grounding.question_mismatch): "energy" asked, an inductance (H) solved for.
+    7. The problem states a ratio no parsed known uses (grounding.unused_ratios): "√3/2
+       times the undamped frequency" left out, so the critical-damping card answered.
     """
     reasons = []
     if solution.get("status") != "solved":
@@ -260,6 +306,14 @@ def review_reasons(solution, parsed):
     unused = parsed.get("unused_given")
     if unused:
         reasons.append(unused_reason(unused))
+    knowns = parsed.get("knowns") or {}
+    left = card_unused_knowns(solution, knowns, parsed.get("grounding"), unrecognized)
+    if left:
+        reasons.append(card_unused_text(solution, knowns, left))
+    if parsed.get("question_mismatch"):
+        reasons.append(question_reason(parsed["question_mismatch"]))
+    if parsed.get("unused_ratios"):
+        reasons.append(ratio_reason(parsed["unused_ratios"]))
     return reasons
 
 

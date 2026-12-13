@@ -980,3 +980,405 @@ def unused_reason(texts):
         return f"the problem gives {texts[0]}, but the parse did not use it"
     listed = ", ".join(texts[:-1]) + " and " + texts[-1]
     return f"the problem gives {listed}, but the parse did not use them"
+
+
+# ---------------------------------------------------------------------------
+# Knowns the solved card left out
+# ---------------------------------------------------------------------------
+# The rule above asks whether the PARSE used every given quantity. This one asks whether
+# the CARD did. Shape (held-out checkpoint, 2026-12-13): a solenoid's length, radius and
+# turns AND a current were parsed, the question asked for the stored energy, the parse
+# asked for the inductance, and the inductance card answered from three of the four
+# values. The current, written in the problem and parsed, went nowhere: the parse had
+# misread what was asked. The caller (physics_mode.card_unused_knowns) picks the names:
+# model-supplied knowns that are written in the problem and that the solved card does not
+# take. This part only words the message.
+def card_unused_names(knowns, grounding, used, skip=()):
+    """Sorted names of knowns that are problem-given but not in `used` (the solved card's
+    required_knowns). Problem-given means model-supplied AND written in the problem: a
+    grounding entry with status "grounded" from the source phrase or the text. So
+    constants (injected or restated), named-object fills, symbols and names in `skip`
+    are never reported, nor a value within REL_TOL of a value the card does take (the
+    same quantity under a second name)."""
+    knowns = knowns if isinstance(knowns, dict) else {}
+    grounding = grounding if isinstance(grounding, dict) else {}
+    used = set(used or ())
+    skip = used | set(CONSTANTS) | set(skip or ())
+    used_values = [x for x in (_number(knowns[n]) for n in sorted(used, key=str)
+                               if n in knowns) if x is not None]
+    out = []
+    for name in sorted(knowns, key=str):
+        if name in skip:
+            continue
+        entry = grounding.get(name)
+        if not (isinstance(entry, dict) and entry.get("status") == "grounded"
+                and entry.get("basis") in ("source", "text")):
+            continue
+        v = _number(knowns[name])
+        if v is None or any(_close(v, u) for u in used_values):
+            continue
+        out.append(name)
+    return out
+
+
+def known_display(problem_text, name, value):
+    """ "I = 2000 A": the name and the value as the problem writes it, when a given
+    quantity with a unit matches the value; else the bare number. Holds problem text:
+    for the student-facing message, never for logs."""
+    v = _number(value)
+    if v is None:
+        return str(name)
+    for q in given_quantities(problem_text):
+        if any(_close(v, c) for c in q.values):
+            return f"{name} = {q.text}"
+    return f"{name} = {v:g}"
+
+
+def card_unused_reason(shown):
+    """ "the problem gives I = 2000 A, but the formula used does not need it; check what
+    is being asked", or "" for none. `shown` holds known_display() strings."""
+    shown = list(shown or [])
+    if not shown:
+        return ""
+    if len(shown) == 1:
+        return (f"the problem gives {shown[0]}, but the formula used does not need it; "
+                "check what is being asked")
+    listed = ", ".join(shown[:-1]) + " and " + shown[-1]
+    return (f"the problem gives {listed}, but the formula used does not need them; "
+            "check what is being asked")
+
+
+# ---------------------------------------------------------------------------
+# The question word against the asked quantity
+# ---------------------------------------------------------------------------
+# Same solenoid shape: the question says "energy" and the parse asked for an inductance
+# (unit H). The question part of the problem is the clause that starts at a question
+# word (find, determine, calculate, what, how long, how far...) and runs to the end of
+# its sentence or to the first word that starts a condition (when, if, after, using...).
+# A clear quantity word in that clause names the unit the answer must have.
+#
+# Flagged only when the clause holds at least one such word, used as the thing asked
+# for, and NO asked unknown has a unit any quantity word in the clause allows. Kept
+# conservative, because a false alarm costs a correct Verified badge:
+#   * a word used as part of a compound counts toward the allowed units but can never
+#     raise the flag: "energy density", "force per unit area", "angular velocity",
+#     "gravitational potential", "time constant", "the time at which"; nor can a word
+#     that only describes something else ("the angle between the velocity vector...",
+#     "the wavelength of the mode with a frequency of..."): see _PHRASE_MARK;
+#   * a unit per length, area or volume (J/m^3, F/m) is allowed by its numerator's word
+#     ("energy density" asked as u in J/m^3; "capacitance per metre" as F/m);
+#   * no flag when an asked unknown has no glossary unit or is dimensionless, or when the
+#     clause asks for a ratio, fraction, percentage, factor or count;
+#   * "frequency" and "how fast" also allow rad/s; "how long" allows s and m.
+# Same safety rules: linear patterns, pure, nothing raises. The result holds glossary
+# names and fixed quantity words only, never problem text.
+_QUESTION_START = re.compile(
+    r"\b(?:find|determine|calculate|compute|evaluate|estimate|obtain|what"
+    r"|how\s{1,3}(?:much|long|far|fast|high|large|big))\b", re.IGNORECASE)
+_CLAUSE_CUT = re.compile(
+    r"\b(?:when|whenever|where|if|while|after|before|until|once|given|assuming|assume"
+    r"|using|since|because|ignoring|neglecting|provided|at\s{1,3}which|in\s{1,3}which"
+    r"|for\s{1,3}which|such\s{1,3}that|so\s{1,3}that)\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[.?!](?=\s|$)|\n\s{0,40}\n")
+_CLAUSE_VETO = re.compile(
+    r"\b(?:ratios?|fractions?|percent(?:age)?s?|factors?|how\s{1,3}many|number\s{1,3}of"
+    r"|times)\b", re.IGNORECASE)
+# (label, pattern, units the answer may have)
+_QUANTITY_WORDS = (
+    ("energy", r"energ(?:y|ies)", ("J",)),
+    ("work", r"work", ("J",)),
+    ("charge", r"charges?", ("C",)),
+    ("time", r"time", ("s",)),
+    ("how long", r"how\s{1,3}long", ("s", "m")),
+    ("inductance", r"inductances?", ("H",)),
+    ("capacitance", r"capacitances?", ("F",)),
+    ("force", r"forces?", ("N",)),
+    ("tension", r"tensions?", ("N",)),
+    ("speed", r"speeds?", ("m/s",)),
+    ("velocity", r"velocit(?:y|ies)", ("m/s",)),
+    ("how fast", r"how\s{1,3}fast", ("m/s", "rad/s")),
+    ("acceleration", r"accelerations?", ("m/s^2",)),
+    ("frequency", r"frequenc(?:y|ies)", ("Hz", "rad/s")),
+    ("distance", r"distances?", ("m",)),
+    ("height", r"heights?", ("m",)),
+    ("length", r"lengths?", ("m",)),
+    ("how far", r"how\s{1,3}far", ("m",)),
+    ("how high", r"how\s{1,3}high", ("m",)),
+    ("power", r"power", ("W",)),
+    ("resistance", r"resistances?", ("ohm",)),
+    ("potential", r"potentials?", ("V",)),
+    ("voltage", r"voltages?", ("V",)),
+    ("current", r"currents?", ("A",)),
+    ("magnetic field", r"magnetic\s{1,3}(?:field|induction)", ("T", "A/m")),
+    ("mass", r"mass(?:es)?", ("kg",)),
+    ("pressure", r"pressures?", ("Pa",)),
+)
+_QUANTITY = re.compile(
+    r"\b(?:" + "|".join(f"({p})" for _, p, _ in _QUANTITY_WORDS) + r")\b", re.IGNORECASE)
+# A word right after one of these is a compound, not the thing asked for.
+_COMPOUND_BEFORE = re.compile(
+    r"\b(?:angular|gravitational|resolving|magnifying|dispersive|emissive|chemical"
+    r"|cent(?:er|re)\s{1,3}of)\s{1,3}$", re.IGNORECASE)
+_COMPOUND_AFTER = re.compile(
+    r"\s{0,3}(?:-\s{0,2}to\b|/|per\b|densit(?:y|ies)\b|flux\b|rates?\b|ratios?\b"
+    r"|constants?\b|coefficients?\b|factors?\b|gradients?\b|conservation\b"
+    r"|at\s{1,3}which\b|when\b|that\b|it\s{1,3}takes\b)", re.IGNORECASE)
+# The last of these before a quantity word decides whether the word is the thing asked
+# for: after a comma, "and", "or" or nothing it heads the asked phrase ("find the time of
+# flight, the maximum height and the range"); after a preposition or a relative word it
+# only describes something else ("the angle between the velocity vector and the ground",
+# "the wavelength of the mode with a frequency of 320 Hz"). "the magnitude of" and "the
+# value of" pass the word through.
+_PHRASE_MARK = re.compile(
+    r",|\b(?:and|or|of|between|with|on|in|at|for|to|from|by|through|into|onto|under|over"
+    r"|along|across|about|during|near|inside|outside|around|within|without|like|which|that"
+    r"|who|whose|than)\b", re.IGNORECASE)
+_PASS_THROUGH_OF = re.compile(r"\b(?:magnitude|value|amount|size)\s{1,3}$", re.IGNORECASE)
+_PER_GEOMETRY = ("m", "m^2", "m^3")
+_UNIT_ALIASES = {_OMEGA: "ohm", _OHM_SIGN: "ohm", "Ohm": "ohm", "m/s²": "m/s^2"}
+
+
+def _question_clauses(text):
+    """The question clauses of `text`: from each question word to the end of its sentence
+    or the first condition word, whichever comes first."""
+    out, start = [], 0
+    ends = [m.start() for m in _SENTENCE_END.finditer(text)] + [len(text)]
+    for end in ends:
+        sentence = text[start:end]
+        start = end + 1
+        for q in _QUESTION_START.finditer(sentence):
+            cut = _CLAUSE_CUT.search(sentence, q.end())
+            out.append(sentence[q.start():cut.start() if cut else len(sentence)])
+    return out
+
+
+def _heads_phrase(clause, start):
+    """Is the quantity word at `start` the head of an asked phrase (see _PHRASE_MARK)?"""
+    last = None
+    for last in _PHRASE_MARK.finditer(clause, 0, start):
+        pass
+    if last is None:
+        return True
+    mark = last.group(0).lower()
+    if mark in (",", "and", "or"):
+        return True
+    return mark == "of" and bool(_PASS_THROUGH_OF.search(clause, max(0, last.start() - 16),
+                                                         last.start()))
+
+
+def _asked_units(name):
+    """The units a glossary variable may carry, or None when unknown or dimensionless."""
+    from variable_glossary import GLOSSARY
+    unit = (GLOSSARY.get(name) or {}).get("unit")
+    if not isinstance(unit, str) or not unit.strip() or unit.strip() == "dimensionless":
+        return None
+    return [_UNIT_ALIASES.get(u.strip(), u.strip()) for u in unit.split(" or ")]
+
+
+def _unit_allowed(unit, allowed):
+    if unit in allowed:
+        return True
+    if "/" in unit:
+        top, bottom = unit.split("/", 1)
+        return bottom in _PER_GEOMETRY and top in allowed
+    return False
+
+
+def question_mismatch(problem_text, unknowns):
+    """When the question's quantity word does not fit any asked unknown, returns
+    {"words": [quantity words the question asks for], "asked": [[name, unit], ...]};
+    else None. See the notes above for what is left out."""
+    text = problem_text if isinstance(problem_text, str) else ""
+    names = [u for u in (unknowns or []) if isinstance(u, str)]
+    if not text or not names:
+        return None
+    units = {}
+    for name in names:
+        u = _asked_units(name)
+        if u is None:
+            return None
+        units[name] = u
+    scan = _scan_copy(text)
+    asking, allowed = [], set()
+    for clause in _question_clauses(scan):
+        if _CLAUSE_VETO.search(clause):
+            return None
+        for m in _QUANTITY.finditer(clause):
+            i = next(i for i, g in enumerate(m.groups()) if g is not None)
+            label, _, word_units = _QUANTITY_WORDS[i]
+            allowed.update(word_units)
+            if (_COMPOUND_BEFORE.search(clause, max(0, m.start() - 24), m.start())
+                    or _COMPOUND_AFTER.match(clause, m.end())
+                    or not _heads_phrase(clause, m.start())):
+                continue
+            if label not in asking:
+                asking.append(label)
+    if not asking:
+        return None
+    if any(_unit_allowed(u, allowed) for us in units.values() for u in us):
+        return None
+    return {"words": asking, "asked": [[n, " or ".join(units[n])] for n in names]}
+
+
+def question_reason(mismatch):
+    """ "the question asks for energy, but the engine solved for L_self (H); check what
+    is being asked", or "" for none."""
+    if not isinstance(mismatch, dict) or not mismatch.get("words"):
+        return ""
+    words = list(mismatch["words"])
+    said = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1]
+    solved = ", ".join(f"{n} ({u})" for n, u in mismatch.get("asked") or [])
+    return (f"the question asks for {said}, but the engine solved for {solved}; "
+            "check what is being asked")
+
+
+# ---------------------------------------------------------------------------
+# Stated ratios the parse left out
+# ---------------------------------------------------------------------------
+# A relation written as a ratio is a given value too, though it has no unit for
+# given_quantities() to see. Shape (held-out checkpoint): a damped oscillator whose damped
+# frequency is "√3/2 times the undamped frequency"; the parse left the ratio out and the
+# critical-damping card answered 8 where the truth was 4.
+#
+# A STATED RATIO is one of
+#   * a number or small written expression followed by "times the / as / that / its"
+#     or a comparative ("3 times larger", "√3/2 times the undamped frequency");
+#   * "twice / double / triple / thrice the (as, that, its...)";
+#   * "half (of) the", "a third of", "two thirds of", "a quarter of", "three quarters of";
+#   * a fraction or root expression followed by "of the / its" ("1/3 of the length").
+# Left out: "twice as many" and "N times as often" (counts), "N times" not followed by
+# one of those words ("bounces 3 times"), "the first / second / other half of", and
+# "N times 10^k" (a power of ten, not a ratio).
+#
+# A stated ratio is USED when a parsed known is within REL_TOL of it, its reciprocal,
+# twice or half it, 2 pi times either, its square or square root (either way up), or
+# 1 - r / 1 + r ("loses a third" kept as 2/3, "3 times larger" as 4); or when the parse
+# folded it into a value: two values (parsed knowns or given quantities) whose ratio is
+# r, r^2 or sqrt(r), either way up. Same safety rules as the rest of this module. The
+# display strings hold the ratio as written: for the student-facing message only.
+_RATIO_DETERMINER = r"(?:the|its|their|that|those|his|her|this)\b"
+_TIMES_AFTER = re.compile(
+    r"\s{0,3}(?:\\\)|\\\])?\s{0,3}times\s{1,3}(?!as\s{1,3}(?:many|often)\b)"
+    r"(?:" + _RATIO_DETERMINER + r"|as\b|larger\b|greater\b|smaller\b|bigger\b|higher\b"
+    r"|lower\b|more\b|less\b|longer\b|shorter\b|heavier\b|lighter\b|faster\b|slower\b)",
+    re.IGNORECASE)
+_OF_AFTER = re.compile(r"\s{0,3}(?:\\\)|\\\])?\s{0,3}of\s{1,3}" + _RATIO_DETERMINER,
+                       re.IGNORECASE)
+_RATIO_WORD = re.compile(
+    r"\b(?:(twice|double|triple|thrice)\s{1,3}(?!as\s{1,3}(?:many|often)\b)"
+    r"(?=" + _RATIO_DETERMINER + r"|as\b)"
+    r"|(one\s{1,3}half|half|(?:a|one)\s{1,3}third|two\s{1,3}thirds"
+    r"|(?:a|one)\s{1,3}(?:quarter|fourth)|three\s{1,3}quarters)"
+    r"\s{1,3}(?:of\s{1,3})?(?=" + _RATIO_DETERMINER + r"))", re.IGNORECASE)
+_RATIO_WORD_VALUES = {"twice": 2.0, "double": 2.0, "triple": 3.0, "thrice": 3.0,
+                      "half": 0.5, "third": 1 / 3, "thirds": 2 / 3, "quarter": 0.25,
+                      "fourth": 0.25, "quarters": 0.75}
+_HALF_PART = re.compile(r"\b(?:first|second|other|upper|lower|top|bottom|left|right|each"
+                        r"|front|back|latter|former|last)\s{1,3}$", re.IGNORECASE)
+
+StatedRatio = namedtuple("StatedRatio", "text values")
+
+
+def stated_ratios(problem_text):
+    """Every ratio the problem states, once per value, in text order, as
+    StatedRatio(text, values): text is the ratio as written plus its connector ("√3/2
+    times …"), values the readings it allows (both, for "3 times larger")."""
+    text = problem_text if isinstance(problem_text, str) else ""
+    if not text:
+        return []
+    scan = _scan_copy(text)
+    low = scan.lower()
+    if not any(w in low for w in ("times", "twice", "double", "triple", "thrice", "half",
+                                  "third", "quarter", "fourth", " of ")):
+        return []
+    found = []   # (start, text, values)
+    spans = []
+    if any(mark in low for mark in ("/", "√", "π", "sqrt", "pi", "frac")):
+        for m in _EXPRESSION.finditer(scan):
+            num, den = ((m.group(1), m.group(2)) if m.group(1) is not None
+                        else (m.group(3), m.group(6)))
+            value = _term_value(num)
+            if den is not None:
+                d = _term_value(den)
+                value = value / d if d and math.isfinite(d) else float("nan")
+            spans.append((m.start(), m.end()))
+            if not math.isfinite(value) or value <= 0 or value == 1:
+                continue
+            t = _TIMES_AFTER.match(scan, m.end())
+            o = None if t else _OF_AFTER.match(scan, m.end())
+            if t or o:
+                shown = _SPACE_RUN.sub(" ", scan[m.start():m.end()]).strip()
+                found.append((m.start(), f"{shown} {'times' if t else 'of'} …",
+                              (value, value + 1) if t else (value,)))
+    for num in _numbers_in_scan(scan):
+        if any(lo <= num.start < hi for lo, hi in spans) or num.value in (0, 1):
+            continue
+        t = _TIMES_AFTER.match(scan, num.core_end)
+        if not t or _TIMES_TEN.match(scan, num.core_end):
+            continue
+        shown = _SPACE_RUN.sub(" ", scan[num.start:num.core_end]).strip()
+        found.append((num.start, f"{shown} times …", (num.value, num.value + 1)))
+    for m in _RATIO_WORD.finditer(scan):
+        if m.group(1):
+            word, value = m.group(1), _RATIO_WORD_VALUES[m.group(1).lower()]
+        else:
+            word = _SPACE_RUN.sub(" ", m.group(2))
+            last = word.lower().split()[-1]
+            value = _RATIO_WORD_VALUES[last]
+            if last == "half" and _HALF_PART.search(scan, max(0, m.start() - 12), m.start()):
+                continue
+        shown = _SPACE_RUN.sub(" ", m.group(0)).strip()
+        found.append((m.start(), f"{shown} …", (value,)))
+    out, seen = [], set()
+    for _, shown, values in sorted(found):
+        key = tuple(round(v, 6) for v in values)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(StatedRatio(shown, values))
+    return out
+
+
+def _ratio_readings(r):
+    out = [r, 2 * r, r / 2, _TWO_PI * r, r * r, math.sqrt(r)]
+    out += [1 / x for x in out if x]
+    if r < 1:
+        out.append(1 - r)
+    out.append(1 + r)
+    return out
+
+
+def _ratio_used(ratio, values):
+    for r in ratio.values:
+        if any(_close(x, t) for x in _ratio_readings(r) for t in values):
+            return True
+        folds = (r, r * r, math.sqrt(r))
+        for i, a in enumerate(values):
+            for j, b in enumerate(values):
+                if i != j and b and any(_close(a / b, f) or _close(b / a, f) for f in folds):
+                    return True
+    return False
+
+
+def unused_ratios(problem_text, knowns):
+    """The ratios the problem states that no parsed known uses, as display strings
+    ("√3/2 times …"), in text order. [] when every stated ratio is accounted for."""
+    ratios = stated_ratios(problem_text)
+    if not ratios:
+        return []
+    knowns = knowns if isinstance(knowns, dict) else {}
+    values = [x for x in (_number(v) for v in knowns.values()) if x]
+    for q in given_quantities(problem_text):
+        values += [v for v in q.values if v]
+    return [r.text for r in ratios if not _ratio_used(r, values)]
+
+
+def ratio_reason(texts):
+    """ "the problem states a ratio (√3/2 times …) that the parse did not use", or ""."""
+    texts = list(texts or [])
+    if not texts:
+        return ""
+    if len(texts) == 1:
+        return f"the problem states a ratio ({texts[0]}) that the parse did not use"
+    return ("the problem states ratios (" + "; ".join(texts)
+            + ") that the parse did not use")
