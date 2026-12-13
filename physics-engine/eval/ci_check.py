@@ -1350,6 +1350,221 @@ def partial_closure_rules():
     return True, "asked unknown answered without unneeded inputs; needed input missing -> still declines"
 
 
+def two_step_chain_rules():
+    """Two-step chains (pipeline.find_chains): one card's output is another card's missing
+    input. Synthetic problems in our own wording, one per chain type: the answer is right,
+    shown under Needs review naming both cards and the intermediate value, both steps are
+    in the record, and /parse and /grade refuse to grade it. Counter-cases: a single card
+    that closes still answers alone and Verified; a chain missing a value declines; a
+    flagged first step starts no chain; disagreeing chains (a speed's two directions, or
+    two links into one input) go to arbitration. Hand values computed here, not by the
+    engine."""
+    import json as _json
+    import math
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import formula_kb
+    import pipeline
+    import server
+    from physics_mode import PhysicsEngineMode
+    from grade_mode import grade, Assessment
+    from parse import StubLLM
+
+    def q(v, s):
+        return {"value": v, "source": s}
+
+    def mode(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns, "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    def raw(knowns):
+        return {k: (v["value"] if isinstance(v, dict) else v) for k, v in knowns.items()}
+
+    g = 9.8
+    th, mu, v0, t = math.radians(25), 0.2, 2.0, 0.8
+    a_up = g * (math.sin(th) + mu * math.cos(th))
+    t_stop, d_up = v0 / a_up, v0**2 / (2 * a_up)
+    x_hand = d_up - g * (math.sin(th) - mu * math.cos(th)) * (t - t_stop)**2 / 2
+    # (text, parse, asked, unknown, hand value, step-1 card, step-2 card, intermediate shown)
+    chains = [
+        ("An open organ pipe has a fundamental of 250 Hz. A pipe closed at one end has its "
+         "harmonic number 5 at the same pitch as the open pipe's harmonic number 3. Sound "
+         "travels at 340 m/s. How long is the closed pipe?",
+         {"f_fundamental": q(250, "fundamental of 250 Hz"),
+          "n_harmonic_ref": q(3, "open pipe's harmonic number 3"),
+          "n_harmonic": q(5, "harmonic number 5"), "v_sound": q(340, "340 m/s")},
+         ["L_pipe_closed"], "L_pipe_closed", 5 * 340 / (4 * 3 * 250),
+         "WAVE-HARMONIC-OF-FUNDAMENTAL", "WAVE-PIPE-CLOSED-LENGTH", "f = 750 Hz"),
+        ("A wire 0.5 m long with a linear density of 0.001 kg/m is fixed at both ends. It "
+         "resonates at 600 Hz and at the next resonance up, 800 Hz. Find the wire's tension.",
+         {"L_string": q(0.5, "0.5 m long"), "mu_linear": q(0.001, "0.001 kg/m"),
+          "f": q(600, "600 Hz"), "f_res_next": q(800, "800 Hz")},
+         ["T_string"], "T_string", 0.001 * (2 * 0.5 * 200) ** 2,
+         "WAVE-NEXT-RESONANCE", "WAVE-STRING-TENSION", "n_harmonic = 3"),
+        ("A crate is shoved up a ramp tilted 25 degrees and let go at 2 m/s. The kinetic "
+         "friction coefficient is 0.2. Where is the crate along the ramp, from the release "
+         "point, 0.8 s after release?",
+         {"v0": q(2, "2 m/s"), "theta_deg": q(25, "25 degrees"), "mu": q(0.2, "0.2"),
+          "t": q(0.8, "0.8 s")},
+         ["x_incline"], "x_incline", x_hand,
+         "MECH-DYN-INCLINE-UP", "MECH-DYN-INCLINE-RETURN", f"t_stop = {t_stop:.4g} s"),
+        ("A 2 m^2 collector takes in sunlight at 1000 W/m^2 for 600 s and stores 5% of it "
+         "in a solid disk flywheel of 20 kg and radius 0.3 m, initially at rest. Find the "
+         "flywheel's angular speed.",
+         {"A_collect": q(2, "2 m^2"), "I_flux": q(1000, "1000 W/m^2"), "t": q(600, "600 s"),
+          "eta_convert": q(0.05, "5%"), "M": q(20, "20 kg"), "R": q(0.3, "0.3 m")},
+         ["omega"], "omega", math.sqrt(2 * (0.05 * 1000 * 2 * 600) / (0.5 * 20 * 0.3**2)),
+         "MECH-ENE-FLUX-COLLECTED", "MECH-ROT-KE-DISK", "KE_rot = 6e+04 J"),
+    ]
+    cases = {}
+    for text, parse_, asked, name, hand, first, second, shown in chains:
+        r = mode(text, parse_, asked)
+        got = (r.answer or {}).get(name)
+        steps = ((r.trace or {}).get("solve") or {}).get("two_step_chain") or []
+        # The chain is the ONLY reason here ("; and " joins several), so this case alone
+        # proves a chained answer is kept off Verified.
+        cases[f"{first} -> {second}: Needs review, right value, both steps, reason"] = (
+            (r.verification, got is not None and abs(got - hand) <= 1e-9 * abs(hand),
+             [st["card_id"] for st in steps], "two steps" in r.explanation,
+             shown in r.explanation, "; and " in r.explanation,
+             (r.trace or {}).get("retrieve", {}).get("chain")),
+            ("needs_review", True, [first, second], True, True, False, [first, second]))
+    reply = _json.dumps({"knowns": chains[2][1], "unknowns": chains[2][2]})
+    hints = PhysicsEngineMode(llm=lambda prompt: reply).solve(
+        chains[2][0], "s1", render="tutor").hints or []
+    cases["tutor hints start with the first step"] = (
+        any("two steps" in h and "Block sliding UP" in h for h in hints[:2]), True)
+    # Grade path: /parse and /grade refuse it, naming the two steps; grade() refuses too.
+    text, parse_, asked = chains[1][0], chains[1][1], chains[1][2]
+    real_llm = server._llm
+    try:
+        stub = StubLLM({"wire": {"knowns": parse_, "unknowns": asked,
+                                 "topic_hint": "Mechanics"}})
+        server._llm = lambda: stub
+        setup = server.api_parse({"query": text})
+        graded = server.api_grade({"query": text, "student_answer": {"T_string": 40.0},
+                                   "parsed": {"knowns": dict(raw(parse_), g=9.8),
+                                              "unknowns": asked,
+                                              "topic_hint": "Mechanics"}})
+    finally:
+        server._llm = real_llm
+    cases["/parse refuses a chained answer, naming two steps"] = (
+        (setup["gradable"], "two steps" in (setup["reason"] or "")), (False, True))
+    cases["/grade refuses a chained answer, naming two steps"] = (
+        (graded["assessment"], "two steps" in (graded["feedback"] or "")),
+        ("not_assessable", True))
+    cases["grade() refuses a chained reference"] = (
+        grade("ci", text, dict(raw(parse_), g=9.8), asked, {"T_string": 40.0}).assessment,
+        Assessment.NOT_ASSESSABLE)
+
+    # A speed handed to a signed input: toward and away are two chains, never one pick.
+    whirl = ("A 600 Hz buzzer is whirled on a 1.5 m arm at 8 rad/s. A listener stands still "
+             "some way off. Sound travels at 340 m/s. Find the frequency heard.")
+    r = mode(whirl, {"f_source": q(600, "600 Hz"), "r": q(1.5, "1.5 m"),
+                     "omega": q(8, "8 rad/s"), "v_sound": q(340, "340 m/s"),
+                     "v_observer": q(0, "stands still")}, ["f_observed"])
+    got = sorted(c["answer"]["f_observed"] for c in (r.candidates or []))
+    want = sorted([600 * 340 / (340 - 12), 600 * 340 / (340 + 12)])
+    per = ((r.trace or {}).get("solve") or {}).get("per_candidate_results") or []
+    cases["rim speed -> Doppler: both directions, arbitration, both steps each"] = (
+        (r.route, r.verification, r.answer, len(got) == 2
+         and all(abs(a - b) <= 1e-9 * b for a, b in zip(got, want)),
+         [[st["card_id"] for st in c["two_step_chain"]] for c in per]),
+        ("ambiguous_multiple_deterministic_paths", "needs_review", None, True,
+         [["MECH-ROT-RIM-SPEED", "WAVE-DOPPLER"]] * 2))
+
+    def route(knowns, unknowns):
+        sol = pipeline.solve_physics_problem("ci", "", knowns, unknowns)
+        return sol["route"], sol["retrieve"].get("matched"), sol["retrieve"].get("chain")
+
+    # Counter-cases: a single card closes -> it answers alone, Verified, no chain.
+    singles = [
+        ("A pipe closed at one end sounds harmonic number 5 at 750 Hz. Sound travels at "
+         "340 m/s. Find the pipe's length.",
+         {"n_harmonic": q(5, "harmonic number 5"), "f": q(750, "750 Hz"),
+          "v_sound": q(340, "340 m/s")}, ["L_pipe_closed"], "WAVE-PIPE-CLOSED-LENGTH"),
+        ("A solid disk flywheel of 20 kg and radius 0.3 m holds 60000 J of rotational "
+         "kinetic energy. Find its angular speed.",
+         {"M": q(20, "20 kg"), "R": q(0.3, "0.3 m"), "KE_rot": q(60000, "60000 J")},
+         ["omega"], "MECH-ROT-KE-DISK"),
+        ("A mark on a wheel 0.4 m from the axle turns at 10 rad/s. Find its speed.",
+         {"r": q(0.4, "0.4 m"), "omega": q(10, "10 rad/s")}, ["v_rim"], "MECH-ROT-RIM-SPEED"),
+        ("A whistle of 500 Hz moves at 20 m/s toward a listener, who walks toward it at "
+         "2 m/s. Sound travels at 340 m/s. Find the pitch heard.",
+         {"f_source": q(500, "500 Hz"), "v_source": q(20, "20 m/s"),
+          "v_observer": q(2, "2 m/s"), "v_sound": q(340, "340 m/s")},
+         ["f_observed"], "WAVE-DOPPLER"),
+    ]
+    for text, parse_, asked, card in singles:
+        r = mode(text, parse_, asked)
+        cases[f"single card {card}: Verified, no chain"] = (
+            (r.verification, r.card_id, (r.trace or {}).get("retrieve", {}).get("chain")),
+            ("verified", card, None))
+    cases["direct inputs win over a chain's"] = (
+        route({"v_sound": 340, "f": 750, "n_harmonic": 5, "f_fundamental": 250,
+               "n_harmonic_ref": 3}, ["L_pipe_closed"]),
+        ("deterministic_script", "WAVE-PIPE-CLOSED-LENGTH", None))
+    # A chain that still needs a value declines.
+    cases["rim speed -> Doppler without the listener's speed: declines"] = (
+        route({"f_source": 600, "r": 1.5, "omega": 8, "v_sound": 340}, ["f_observed"])[0],
+        "no_deterministic_path")
+    cases["flux -> disk without the converted fraction: declines"] = (
+        route({"I_flux": 1000, "A_collect": 2, "t": 600, "M": 20, "R": 0.3}, ["omega"])[0],
+        "no_deterministic_path")
+    # A first step that fails its own check starts no chain: 300 and 500 Hz are a closed
+    # pipe's neighbours (2 f1 apart), so n = 1.5 is flagged and the string card is not fed.
+    cases["flagged first step starts no chain"] = (
+        route({"L_string": 0.5, "mu_linear": 0.001, "f": 300, "f_res_next": 500, "g": 9.8},
+              ["T_string"])[0], "no_deterministic_path")
+    # The second card's own check still runs: before the stop, it is flagged.
+    sol = pipeline.solve_physics_problem("ci", "", {"v0": 2, "theta_deg": 25, "mu": 0.2,
+                                                    "t": 0.1, "g": 9.8}, ["x_incline"])
+    cases["second step checked: t before the stop is flagged"] = (
+        (sol["route"], sol["status"], sol["retrieve"].get("chain")),
+        ("deterministic_script", "solved — flagged for review",
+         ["MECH-DYN-INCLINE-UP", "MECH-DYN-INCLINE-RETURN"]))
+
+    # Two links into one input, the chains disagree (or agree): arbitration either way.
+    # Test-only links, put back afterwards.
+    saved = list(formula_kb.CHAIN_LINKS)
+    try:
+        pipeline.CHAIN_LINKS[:] = [
+            dict(src="MECH-ROT-RIM-SPEED", out="v_rim", dst="WAVE-DOPPLER", into="v_source"),
+            dict(src="MECH-KIN-1D", out="v", dst="WAVE-DOPPLER", into="v_source")]
+        base = {"f_source": 600, "r": 1.5, "omega": 8, "v_sound": 340, "v_observer": 0,
+                "v0": 0, "a": 2}
+        sol = pipeline.solve_physics_problem("ci", "", dict(base, t=3), ["f_observed"])
+        dis = sol["verify"]["disagreement_on_shared_unknowns"]
+        cases["two disagreeing chains -> arbitration, both answers"] = (
+            (sol["route"], sol["final_answer"], isinstance(dis, dict) and len(dis.get(
+                "f_observed", {})) == 2), ("ambiguous_multiple_deterministic_paths", None, True))
+        sol = pipeline.solve_physics_problem("ci", "", dict(base, t=6), ["f_observed"])
+        cases["two agreeing chains -> still arbitration"] = (
+            (sol["route"], sol["final_answer"]), ("ambiguous_multiple_deterministic_paths", None))
+        # Depth 2 at most: with a link torque -> omega -> rim speed -> Doppler, the rim card
+        # would need a chain itself, so nothing closes.
+        pipeline.CHAIN_LINKS[:] = [
+            dict(src="MECH-ROT-RIM-SPEED", out="v_rim", dst="WAVE-DOPPLER", into="v_source"),
+            dict(src="MECH-ROT-TORQUE", out="omega", dst="MECH-ROT-RIM-SPEED", into="omega")]
+        cases["depth 2 at most: a three-card chain declines"] = (
+            route({"f_source": 600, "v_sound": 340, "v_observer": 0, "r": 1.5, "M": 2,
+                   "R": 0.2, "tau": 0.5, "t": 3}, ["f_observed"])[0], "no_deterministic_path")
+    finally:
+        pipeline.CHAIN_LINKS[:] = saved
+
+    a = _json.dumps(pipeline.solve_physics_problem("d", "", raw(chains[2][1]) | {"g": 9.8},
+                                                   ["x_incline"]), sort_keys=True)
+    b = _json.dumps(pipeline.solve_physics_problem("d", "", raw(chains[2][1]) | {"g": 9.8},
+                                                   ["x_incline"]), sort_keys=True)
+    cases["deterministic"] = (a == b, True)
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(chains)} chain types -> Needs review with both steps and the "
+                  "intermediate; never graded; single cards still Verified; missing value "
+                  "or flagged first step -> declines; disagreeing chains -> arbitration")
+
+
 def relative_residual_rules():
     """The residual check is relative to the size of the equation's terms. An absolute
     1e-4 flagged a correct 3.6e16 Pa on rounding (DEV CE-38), passed any wrong answer
@@ -4109,6 +4324,7 @@ if __name__ == "__main__":
     check("symbolic coverage", symbolic_coverage)
     check("symbolic input mode", symbolic_input_mode)
     check("partial closure", partial_closure_rules)
+    check("two-step chains", two_step_chain_rules)
     check("relative residual tolerance", relative_residual_rules)
     check("book-checked cards", book_checked_cards)
     check("book-checked E&M cards", book_checked_em_cards)
