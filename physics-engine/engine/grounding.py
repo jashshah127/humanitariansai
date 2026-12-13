@@ -1220,6 +1220,39 @@ def question_mismatch(problem_text, unknowns):
     return {"words": asking, "asked": [[n, " or ".join(units[n])] for n in names]}
 
 
+# Nouns that name the asked quantity clearly enough to CONFIRM a parse, though they never
+# raise the flag above: card_unused_knowns stays quiet when the question already names
+# what the card solved (a distractor given, not a misread question).
+_CONFIRM_ONLY = (
+    (r"wavelengths?", ("m",)), (r"radi(?:us|i)", ("m",)), (r"diameters?", ("m",)),
+    (r"amplitudes?", ("m",)), (r"displacements?", ("m",)), (r"positions?", ("m",)),
+    (r"range", ("m",)), (r"depths?", ("m",)), (r"widths?", ("m",)),
+    (r"periods?", ("s",)), (r"temperatures?", ("K",)), (r"heat", ("J",)),
+    (r"emf", ("V",)), (r"weights?", ("N", "kg")), (r"how\s{1,3}heavy", ("kg", "N")),
+)
+_CONFIRM = re.compile(
+    r"\b(?:" + "|".join(f"({p})" for p, _ in _CONFIRM_ONLY) + r")\b", re.IGNORECASE)
+
+
+def question_confirms(problem_text, unknowns):
+    """True when a question clause names a quantity (any quantity word, in any use, or one
+    of _CONFIRM_ONLY) whose unit fits an asked unknown: the parse read the question."""
+    text = problem_text if isinstance(problem_text, str) else ""
+    units = [u for n in (unknowns or []) if isinstance(n, str)
+             for u in (_asked_units(n) or [])]
+    if not text or not units:
+        return False
+    allowed = set()
+    for clause in _question_clauses(_scan_copy(text)):
+        for m in _QUANTITY.finditer(clause):
+            i = next(i for i, g in enumerate(m.groups()) if g is not None)
+            allowed.update(_QUANTITY_WORDS[i][2])
+        for m in _CONFIRM.finditer(clause):
+            i = next(i for i, g in enumerate(m.groups()) if g is not None)
+            allowed.update(_CONFIRM_ONLY[i][1])
+    return any(_unit_allowed(u, allowed) for u in units)
+
+
 def question_reason(mismatch):
     """ "the question asks for energy, but the engine solved for L_self (H); check what
     is being asked", or "" for none."""

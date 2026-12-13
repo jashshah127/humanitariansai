@@ -37,7 +37,8 @@ from event_log import EventLog
 import sanity
 from formula_kb import ALL_CARDS
 from grounding import (ungrounded, reason_text, unused_reason, known_display,
-                       card_unused_names, card_unused_reason, question_reason, ratio_reason)
+                       card_unused_names, card_unused_reason, question_confirms,
+                       question_reason, ratio_reason)
 from variable_glossary import GLOSSARY
 
 _CARDS_BY_ID = {c.id: c for c in ALL_CARDS}
@@ -241,6 +242,13 @@ def card_unused_knowns(solution, knowns, grounding, unrecognized=()):
     already reports them), symbols, and a value equal to one the card does take (the same
     quantity under a second name).
 
+    And none at all when the question itself names a quantity the card solved for
+    (grounding.question_confirms: "find the wavelength" with lambda_ in metres asked):
+    then the parse read the question right and the unused value is a distractor, like
+    the amplitude of a wave equation or a gas's volume in a first-law problem. The rule
+    is for questions that name nothing ("how heavy must the weight be?") or name
+    something else ("find the energy stored", an inductance solved for).
+
     One more, because a mass is the classic given that cancels: a mass (glossary unit kg)
     is not reported when the card is a mechanics card that takes no mass at all. Its
     answer is mass-independent by the physics (friction mu m g = m w^2 r, an incline, a
@@ -249,7 +257,8 @@ def card_unused_knowns(solution, knowns, grounding, unrecognized=()):
     if (solution or {}).get("route") != "deterministic_script":
         return []
     card = _CARDS_BY_ID.get((solution.get("retrieve") or {}).get("matched"))
-    if card is None:
+    if card is None or question_confirms(solution.get("raw_problem"),
+                                         (solution.get("parse") or {}).get("unknowns")):
         return []
     skip = set(unrecognized or ())
     if card.topic == "Mechanics" and not any(_unit(n) == "kg" for n in card.required_knowns):
