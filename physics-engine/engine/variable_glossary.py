@@ -297,7 +297,7 @@ GLOSSARY = {
     # output, and the two cards must never compete for one unknown.
     "N_beats":     dict(desc="NUMBER of beats (loud-soft cycles) counted", unit="dimensionless",
                         aliases=["number_of_beats", "beat_count", "beats_counted"]),
-    "t_count":     dict(desc="time over which the beats were counted (half a minute = 30 s)",
+    "t_count":     dict(desc="time over which the beats were counted, in seconds",
                         unit="s", aliases=["counting_time", "time_counted", "beat_counting_time"]),
     "delta_f_beat": dict(desc="frequency DIFFERENCE |f1 - f2| of two tones, from beats counted "
                               "over a time (ASKED FOR)", unit="Hz",

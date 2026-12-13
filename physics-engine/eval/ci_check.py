@@ -2199,7 +2199,7 @@ def dev_split_cards_4():
                  "rod speed given a string length"),
         flagged(rod, {"L_rod": 0.8, "n_harmonic": 2, "f": 9500.0}, ["v_rod"],
                 "rod clamped at the middle with an even mode"),
-        # ---- WAVE-BEATS-COUNT. DEV CM-1600: 45 beats in half a minute -> 1.5 Hz. Hand
+        # ---- WAVE-BEATS-COUNT. DEV CM-1600: 45 beats in 30 s -> 1.5 Hz. Hand
         # (|f1 - f2| = N/t): 12 beats in 4 s -> 3 Hz; 100 beats in a minute -> 1.666667 Hz.
         solved(beats, {"N_beats": 45, "t_count": 30.0}, ["delta_f_beat"], {"delta_f_beat": 1.5},
                2e-2, "DEV CM-1600"),
@@ -2211,8 +2211,8 @@ def dev_split_cards_4():
         declines({"N_beats": 3, "t_count": 0.0}, ["delta_f_beat"], "beats in zero time"),
         flagged(beats, {"N_beats": -3, "t_count": 1.0}, ["delta_f_beat"], "negative beat count"),
         # ---- EM-IND-BALLISTIC-COIL. DEV CE-23: 160 turns of 4 cm^2, 50 + 30 ohm, 4e-5 C on
-        # a quarter turn (normal along the field -> across it) -> 0.05 T. Reading "parallel"
-        # the other way (90 -> 0 deg) gives the same flux change, so the same answer.
+        # a quarter turn (normal along the field -> across it) -> 0.05 T. The other reading
+        # of the orientation (90 -> 0 deg) gives the same flux change, so the same answer.
         solved(coil, ce23, ["B_search"], {"B_search": 0.05}, 2e-2, "DEV CE-23"),
         solved(coil, dict(ce23, theta_n_initial_deg=90, theta_n_final_deg=0), ["B_search"],
                {"B_search": 0.05}, 2e-2, "DEV CE-23, other reading"),
