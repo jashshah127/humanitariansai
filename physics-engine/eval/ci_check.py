@@ -3798,6 +3798,31 @@ def alt_parse_naming_rules():
                   "harmonic, no 'fundamental', moving v2, t1)")
 
 
+def renamed_symbol_rules():
+    """A known the model marks symbolic and a context rule renames (R -> R_sphere) must
+    become the Symbol R_sphere, marked symbolic, so the answer is written in the
+    card's own names."""
+    import json as _json
+    import sympy as _sp
+    from parse import parse_problem
+    reply = _json.dumps({"knowns": {"R": {"symbolic": True, "source": "radius R"},
+                                    "V": {"value": 300, "source": "300 V"}},
+                         "unknowns": ["Q"], "topic_hint": "E&M"})
+    p = parse_problem("A sphere of radius R is held at 300 V. Find its charge Q.",
+                      lambda prompt: reply)
+    got = p["knowns"].get("R_sphere")
+    if got != _sp.Symbol("R_sphere"):
+        return False, f"renamed symbolic known is {got!r}, expected Symbol R_sphere"
+    if p.get("provenance", {}).get("R_sphere", "symbolic") != "symbolic":
+        return False, f"R_sphere provenance {p['provenance'].get('R_sphere')!r}"
+    plain = parse_problem("A ball of mass m falls 20 m. Find its speed.", lambda prompt: _json.dumps(
+        {"knowns": {"m": {"symbolic": True, "source": "mass m"}, "h": {"value": 20, "source": "20 m"}},
+         "unknowns": ["v"], "topic_hint": "Mechanics"}))
+    if plain["knowns"].get("m") != _sp.Symbol("m"):
+        return False, f"unrenamed symbolic known changed: {plain['knowns'].get('m')!r}"
+    return True, "R marked symbolic and renamed to R_sphere becomes Symbol R_sphere; an unrenamed m stays m"
+
+
 def renamed_sources_rules():
     """A known that normalize_parse() renames from context (V0 -> V, R -> R_sphere,
     Re -> R, Q/R -> Q_shell/R_shell, I_total -> I) keeps the model's quote under its NEW
@@ -4124,6 +4149,7 @@ if __name__ == "__main__":
     check("battery replays offline", battery_offline_rules)
     check("alternative parses reach the card", alt_parse_naming_rules)
     check("renamed values keep their source", renamed_sources_rules)
+    check("renamed symbols take the new name", renamed_symbol_rules)
     check("DEV parse names reach the card", dev_parse_names_rules)
     print("\nAuth invariants")
     check("Supabase token rules", supabase_token_rules)

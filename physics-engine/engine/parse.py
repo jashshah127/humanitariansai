@@ -495,7 +495,8 @@ def parse_problem(raw_problem, llm):
     # them before normalization produced answers like 9.8*(-mass_1 + mass_2)/(mass_1 +
     # mass_2) -- correct algebra wearing the parser's vocabulary instead of the physics
     # vocabulary, which is useless to a student and unmatchable against a benchmark.
-    symbolic_names = [normalize_name(n)[0] for n in symbolic_names]
+    # Follow context renames too (R -> R_sphere), or the symbol keeps the old letter.
+    symbolic_names = [_final_name(n) for n in symbolic_names]
     for canonical in symbolic_names:
         if canonical in knowns:
             knowns[canonical] = sp.Symbol(canonical)
