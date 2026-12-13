@@ -641,6 +641,45 @@ def normalize_parse(knowns, unknowns):
         norm_unknowns = ["v" if u == "v_wave" else u for u in norm_unknowns]
         renamed["v_wave"] = "v"
 
+    # DEV parse names (eval/dev_gap_analysis.md, saved model replies replayed offline).
+    # Each fires only on an asked name that one card alone produces, with a given set
+    # that no card closes on today, so it can turn a decline into an answer but cannot
+    # move a problem that routes now.
+    #
+    # Escape speed with the body's radius written as Re (the glossary's own central-body
+    # radius; the orbit card's input). The escape card takes R. Only when M and Re are the
+    # ONLY given quantities: an altitude h means escape from above the surface (R + h,
+    # not R), and a given R is already the radius.
+    if ("v_escape" in norm_unknowns and given == {"M", "Re"}
+            and "R" not in norm_unknowns):
+        norm_knowns["R"] = norm_knowns.pop("Re")
+        renamed["Re"] = "R"
+        given = set(norm_knowns) - set(CONSTANTS)
+
+    # Charged-shell pressure with the problem's own letters: charge Q (and radius R) for
+    # Q_shell and R_shell. p_shell and sigma_shell belong to the shell card only. Fires
+    # only when one charge and one radius are the ONLY given quantities, and R is never a
+    # resistance by its raw name.
+    raw_by_canonical = {normalize_name(n)[0]: n.strip() for n in knowns}
+    if ({"p_shell", "sigma_shell"} & set(norm_unknowns)
+            and len(given) == 2 and given & {"Q", "Q_shell"} and given & {"R", "R_shell"}
+            and given != {"Q_shell", "R_shell"}
+            and raw_by_canonical.get("R", "R") in {"R", "radius", "sphere_radius"}):
+        for old, new in (("Q", "Q_shell"), ("R", "R_shell")):
+            if old in norm_knowns:
+                norm_knowns[new] = norm_knowns.pop(old)
+                renamed[old] = new
+        given = set(norm_knowns) - set(CONSTANTS)
+
+    # DC resistance from a voltage and the "total current" (I_total, the series-parallel
+    # card's OUTPUT, never an input). The Ohm card takes I. Only when R_dc is asked and V
+    # and I_total are the ONLY given quantities: resistors R1..R3, a capacitance or an
+    # inductance keep it out.
+    if "R_dc" in norm_unknowns and given == {"V", "I_total"}:
+        norm_knowns["I"] = norm_knowns.pop("I_total")
+        renamed["I_total"] = "I"
+        given = set(norm_knowns) - set(CONSTANTS)
+
     # P006: "collides with a stationary cart" parsed as v2 = 0. The inelastic card already
     # assumes the second object starts at rest, so v2 = 0 says nothing new and is dropped.
     # Any other v2 stays unrecognized: the card would ignore a moving second cart, so that
