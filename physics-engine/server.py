@@ -57,11 +57,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eng
 
 # engine/ imports -- must come AFTER the sys.path insert above.
 from parse import GeminiLLM, ClaudeLLM, OllamaLLM, FallbackLLM, StubLLM, parse_problem
-from physics_mode import PhysicsEngineMode, grounding_blockers
+from physics_mode import (PhysicsEngineMode, grounding_blockers, card_unused_knowns,
+                          card_unused_text)
 from pipeline import solve_physics_problem
 from grade_mode import grade, GradeResult, Assessment
 from grounding import (check_grounding, engine_provenance, reason_text, unused_quantities,
-                       unused_reason)
+                       unused_reason, question_mismatch, question_reason, unused_ratios,
+                       ratio_reason)
 from variable_glossary import GLOSSARY
 from event_log import EventLog
 from formula_kb import ALL_CARDS
@@ -341,6 +343,11 @@ _NOT_GRADABLE = {
     "ungrounded": "The engine won't grade this problem because {reason}.",
     # Filled in with grounding.unused_reason(), which names the value left out.
     "unused": "The engine won't grade this problem because {reason}.",
+    # The three below are filled in with physics_mode.card_unused_text(),
+    # grounding.question_reason() and grounding.ratio_reason().
+    "card_unused": "The engine won't grade this problem because {reason}.",
+    "question": "The engine won't grade this problem because {reason}.",
+    "ratio": "The engine won't grade this problem because {reason}.",
 }
 
 
@@ -350,6 +357,26 @@ def _ungrounded_reason(names, grounding=None):
 
 def _unused_reason(texts):
     return _NOT_GRADABLE["unused"].format(reason=unused_reason(texts))
+
+
+def _setup_reasons(solution, knowns, unknowns, grounding, query):
+    """The three setup checks /solve's Needs review also runs, worked out from the text,
+    the knowns and the card, in the order /solve lists them: a known the card left out,
+    a question word no asked unknown fits, a stated ratio no known uses. Returns
+    [(key, student-facing sentence)], empty when all three pass."""
+    out = []
+    left = card_unused_knowns(solution, knowns, grounding)
+    if left:
+        out.append(("card_unused", _NOT_GRADABLE["card_unused"].format(
+            reason=card_unused_text(solution, knowns, left))))
+    mismatch = question_mismatch(query, unknowns)
+    if mismatch:
+        out.append(("question", _NOT_GRADABLE["question"].format(
+            reason=question_reason(mismatch))))
+    ratios = unused_ratios(query, knowns)
+    if ratios:
+        out.append(("ratio", _NOT_GRADABLE["ratio"].format(reason=ratio_reason(ratios))))
+    return out
 
 
 # Units for the constants the parser injects (they are not in GLOSSARY).
@@ -411,6 +438,12 @@ def api_parse(body):
         # The problem gives a value the parse left out (a second ball's speed): the
         # reference may answer a different problem, as in /solve's Needs review.
         return no("unused", _unused_reason(parsed["unused_given"]))
+    # A known the card left out, a question word no asked unknown fits, or a stated ratio
+    # no known uses: /solve shows these under Needs review, so the reference may answer a
+    # different question. Same rules, from the same parse.
+    setup = _setup_reasons(solution, parsed["knowns"], parsed["unknowns"], grounding, query)
+    if setup:
+        return no(setup[0][0], setup[0][1])
     if not all(_is_number(v) for v in parsed["knowns"].values()):
         return no("symbolic")
 
@@ -507,15 +540,21 @@ def api_grade(body):
     # Same reverse check as /parse and /solve, worked out here from the text and the
     # knowns, so nothing the browser says about it is used. Only where a card would give
     # the reference: elsewhere grade() already declines, with its own message.
-    unused = (unused_quantities(query, parsed["knowns"])
-              if solution is not None and solution["route"] == "deterministic_script"
-              else [])
+    single = solution is not None and solution["route"] == "deterministic_script"
+    unused = unused_quantities(query, parsed["knowns"]) if single else []
+    # The three setup checks, the same way: from the text, the knowns, the unknowns and
+    # the grounding worked out here, never from anything else the browser sent.
+    setup = (_setup_reasons(solution, parsed["knowns"], parsed["unknowns"], grounding, query)
+             if single else [])
     if blockers:
         r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
                         feedback=_ungrounded_reason(blockers, grounding), confidence="none")
     elif unused:
         r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
                         feedback=_unused_reason(unused), confidence="none")
+    elif setup:
+        r = GradeResult(assessment=Assessment.NOT_ASSESSABLE,
+                        feedback=setup[0][1], confidence="none")
     else:
         r = grade("web", query, parsed["knowns"], parsed["unknowns"],
                   answer, None, parsed.get("topic_hint"))
