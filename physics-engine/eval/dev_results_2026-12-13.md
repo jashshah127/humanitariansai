@@ -67,7 +67,7 @@ Same model, today's prompt and glossary (which now include the pass-4 card names
 | CE-23 | Needs review | yes | the two coil angles were taken from words |
 | CE-519 | Needs review | yes | a pulse amplitude the formula does not need was flagged by `card used every parsed value`. The pulse really is irrelevant here, so this is a false alarm of that rule |
 | CM-1573 | declined | — | the parse gave no mode number for the clamped rod |
-| CE-30 | declined | — | the parse gave no charge-to-plane distance for the plane card |
+| CE-30 | declined | — | the parse gave the charge as a magnitude (`q_abs`), but the plane card needs the signed `q_near_plane`. Renaming it would assume a positive charge, so it is left declined |
 
 Four of six now reach their card, and all four answers are right. One is Verified; three go to
 Needs review for the reasons shown.
