@@ -10,10 +10,10 @@
   "account": "user (signed in with a normal account)",
   "scope": "Regression re-run of the cases that did not pass on 9 December: V004, V005, V009 and F006. The other cases of the 9 December run were not re-run and keep their 9 December results.",
   "counts": {
-    "pass": 0,
+    "pass": 1,
     "fail": 3,
     "error": 0,
-    "not_run": 1
+    "not_run": 0
   },
   "results": [
     {
@@ -25,10 +25,10 @@
     },
     {
       "case_id": "V005",
-      "status": "not_run",
-      "observed": "Badge reads 'Needs review - check the setup before trusting this answer' and the answer shows v = -30 m/s and s = 180 m, so the minus sign is now kept. This changed since 9 December, when the badge was Verified with v = 30.",
-      "evidence": "screenshots/2026-12-14/V005_live.png",
-      "notes": "Not scored. The case passes only if the explanation says the time (t = -12) cannot be negative, and the explanation text was not read in this run. Re-run and read the explanation to score it."
+      "status": "pass",
+      "observed": "Badge reads 'Needs review - check the setup before trusting this answer'. The answer shows v = -30 m/s and s = 180 m, so the minus sign is kept (on 9 December the badge was Verified with v = 30). The last line of the explanation reads 'Not marked verified because the time (t = -12) can't be negative.'",
+      "evidence": "screenshots/2026-12-14/V005_live.png and screenshots/2026-12-14/V005_live_footer.png",
+      "notes": "Passes. Improved since 9 December. The 'Read from your problem' list shows t from '-12 s'. Numbers are still displayed under the Needs review badge, which the case allows."
     },
     {
       "case_id": "V009",
