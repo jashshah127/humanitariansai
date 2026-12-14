@@ -10,8 +10,8 @@ name: promote
 #     If that fails it redeploys the commit that was live before, and the run is marked failed.
 #   - rollback: tick "rollback" and give the older commit; it skips the staging and check rules.
 #
-# Secrets (never in this file): RENDER_DEPLOY_HOOK, set separately on the environments
-# "production" and "staging" (Render service > Settings > Deploy Hook).
+# Secrets (never in this file): RENDER_LIVE_DEPLOY_HOOK and RENDER_STAGING_DEPLOY_HOOK, each the
+# Deploy Hook URL of that Render service (Settings > Deploy Hook).
 # Note: deploying a commit through a deploy hook turns Auto-Deploy off on that service.
 
 on:
@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 45
     environment: ${{ inputs.target }}
     env:
-      HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      HOOK: ${{ inputs.target == 'production' && secrets.RENDER_LIVE_DEPLOY_HOOK || secrets.RENDER_STAGING_DEPLOY_HOOK }}
       SHA: ${{ needs.prepare.outputs.sha }}
       PREVIOUS: ${{ needs.prepare.outputs.previous }}
       URL: ${{ needs.prepare.outputs.url }}
@@ -107,7 +107,7 @@ jobs:
       - name: Deploy, check, roll back if needed
         run: |
           set -uo pipefail
-          if [ -z "$HOOK" ]; then echo "::error::Secret RENDER_DEPLOY_HOOK is not set on this environment."; exit 1; fi
+          if [ -z "$HOOK" ]; then echo "::error::The deploy hook secret for this target is not set (RENDER_LIVE_DEPLOY_HOOK or RENDER_STAGING_DEPLOY_HOOK)."; exit 1; fi
           deploy() { curl -fsS --max-time 60 -X POST "${HOOK}&ref=$1" > /dev/null; }
           wait_for() {   # up to 15 minutes for /health to report commit $1
             for _ in $(seq 1 60); do
