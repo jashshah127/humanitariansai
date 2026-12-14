@@ -8,11 +8,14 @@ The physics problem-solving engine's pipeline logic.
     ... a symbolic/numeric solver handles computation"). This module is that solver: it
     never evaluates arithmetic by guessing, only via sympy.
 """
+import itertools
 import math
 
 import sympy as sp
-from formula_kb import ALL_CARDS
+from formula_kb import ALL_CARDS, CHAIN_LINKS
 from models import solution_object
+
+_CARDS_BY_ID = {c.id: c for c in ALL_CARDS}
 
 TOL = 1e-6
 
@@ -406,6 +409,166 @@ def _solve_and_verify(card, knowns):
     return solved, solve_stage, verify_result
 
 
+def find_chains(candidates, knowns):
+    """Two-step chains: card A, closing on the given knowns alone, solves for a value that
+    card B (a candidate for an asked unknown) is missing, through a link listed in
+    formula_kb.CHAIN_LINKS. Only called where the engine would otherwise decline.
+
+    Rules, all deterministic:
+      * Depth 2 at most: A must close on the GIVEN knowns, never on another chain's output.
+      * A must pass its own checks (verified, a single solution branch); a first step that
+        is flagged or ambiguous starts no chain.
+      * A link only fills an input B is missing; it never replaces a given value.
+      * A link marked with signs (+1, -1) hands over a size whose direction the problem
+        decides (a rim speed toward or away from a listener): each sign is its own chain,
+        so the caller sees two answers rather than a silently chosen sign.
+      * B must then close on every input it lists (no partial closure in a chain).
+
+    Returns a list of chains (card_B, [(link, sign, card_A, solved_A, verify_A)], knowns_B),
+    in card and link order."""
+    first = {}
+
+    def first_step(card_id):
+        if card_id not in first:
+            card, result = _CARDS_BY_ID.get(card_id), None
+            if card is not None and plan(card, knowns)["closure"] == "solvable":
+                solved, stage, ver = _solve_and_verify(card, knowns)
+                if ver["status"] == "verified" and not stage["ambiguous_multiple_roots"]:
+                    result = (card, solved, ver)
+            first[card_id] = result
+        return first[card_id]
+
+    chains = []
+    for card_b in candidates:
+        missing = [k for k in card_b.required_knowns if k not in knowns]
+        if not missing:
+            continue
+        options = []
+        for name in missing:
+            opts = [(link, sign, *first_step(link["src"]))
+                    for link in CHAIN_LINKS
+                    if link["dst"] == card_b.id and link["into"] == name
+                    and link["src"] != card_b.id and first_step(link["src"])
+                    for sign in link.get("signs", (1,))]
+            if not opts:
+                break
+            options.append(opts)
+        else:
+            for combo in itertools.product(*options):
+                extended = dict(knowns)
+                for link, sign, _, solved_a, _ in combo:
+                    extended[link["into"]] = sign * solved_a[link["out"]]
+                if plan(card_b, extended)["closure"] == "solvable":
+                    chains.append((card_b, list(combo), extended))
+    return chains
+
+
+def _plain(v):
+    return v if isinstance(v, (int, float)) else str(v)
+
+
+def _chain_steps(steps, card_b, knowns_b, solved_b):
+    """The solution record's two steps: what each card took, gave and handed on. One
+    step-1 entry per first card, even when it hands on two values."""
+    out, by_card = [], {}
+    for link, sign, card_a, solved_a, verify_a in steps:
+        if card_a.id not in by_card:
+            by_card[card_a.id] = {
+                "step": 1, "card_id": card_a.id, "card_name": card_a.name,
+                "inputs": {k: _plain(knowns_b[k]) for k in card_a.required_knowns},
+                "solved_values": {k: _plain(v) for k, v in solved_a.items()},
+                "passes_on": {}, "verify_status": verify_a["status"]}
+            out.append(by_card[card_a.id])
+        by_card[card_a.id]["passes_on"][link["into"]] = {
+            "value": _plain(knowns_b[link["into"]]), "from": link["out"],
+            "unit": card_a.output_units.get(link["out"], ""),
+            **({"sign": "+" if sign > 0 else "-"} if "signs" in link else {})}
+    out.append({"step": 2, "card_id": card_b.id, "card_name": card_b.name,
+                "inputs": {k: _plain(knowns_b[k]) for k in card_b.required_knowns},
+                "solved_values": {k: _plain(v) for k, v in solved_b.items()}})
+    return out
+
+
+def intermediate_text(record):
+    """ "v_source = -30 m/s": the values step 1 handed to step 2, for messages."""
+    parts = []
+    for st in record:
+        for name, h in (st.get("passes_on") or {}).items():
+            v = h["value"]
+            v = format(v, ".4g") if isinstance(v, (int, float)) else str(v)
+            unit = h.get("unit") if h.get("unit") not in (None, "", "dimensionless") else ""
+            parts.append(f"{name} = {v}" + (f" {unit}" if unit else ""))
+    return " and ".join(parts)
+
+
+def _solve_chain(chain):
+    """Solve card B of one chain. Returns (final_answer, solve_stage, verify_result, steps)."""
+    card_b, steps, knowns_b = chain
+    solved, solve_stage, verify_result = _solve_and_verify(card_b, knowns_b)
+    record = _chain_steps(steps, card_b, knowns_b, solved)
+    solve_stage = dict(solve_stage, two_step_chain=record)
+    verify_result = dict(verify_result, first_step_checks={
+        card_a.id: verify_a for _, _, card_a, _, verify_a in steps})
+    answer = {k: _plain(solved[k]) for k in card_b.solves_for}
+    return answer, solve_stage, verify_result, record
+
+
+def _chain_solution(problem_id, raw_text, knowns, unknowns, candidates, attempts, chains):
+    """The solution object for chains. One chain answers on route deterministic_script
+    (physics_mode.chain_reason keeps it off Verified); several go to arbitration, whether
+    or not their answers agree, like several closing cards."""
+    parse_stage = {"knowns": knowns, "unknowns": unknowns}
+    considered = [c.id for c in candidates]
+    if len(chains) == 1:
+        card_b, steps, _ = chains[0]
+        answer, solve_stage, verify_result, record = _solve_chain(chains[0])
+        ids = [st["card_id"] for st in record]
+        handed = sorted({link["into"] for link, *_ in steps})
+        return solution_object(
+            problem_id, raw_text, parse_stage=parse_stage,
+            retrieve_stage={"candidates_considered": considered, "matched": card_b.id,
+                            "chain": ids,
+                            "other_attempts": [a for a in attempts if a["card_id"] != card_b.id]},
+            plan_stage={"matched_card": card_b.id,
+                        "assumptions": [_CARDS_BY_ID[i].applicability for i in ids],
+                        "closure": "solvable (two steps)",
+                        "reason": f"inputs {handed} come from {ids[:-1]}"},
+            solve_stage=solve_stage, verify_stage=verify_result, final_answer=answer,
+            status="solved" if verify_result["status"] == "verified" else "solved — flagged for review",
+            route="deterministic_script",
+        )
+    per_candidate = []
+    for chain in chains:
+        answer, _, verify_result, record = _solve_chain(chain)
+        per_candidate.append({"card_id": chain[0].id,
+                              "card_name": ", then ".join(st["card_name"] for st in record),
+                              "chain": [st["card_id"] for st in record],
+                              "handed_on": intermediate_text(record),
+                              "two_step_chain": record, "final_answer": answer,
+                              "verify_status": verify_result["status"]})
+    disagreement = {}
+    for k in sorted(set(unknowns)):
+        vals = {f"chain {i + 1}": pc["final_answer"][k] for i, pc in enumerate(per_candidate)
+                if k in pc["final_answer"]}
+        nums = [v for v in vals.values() if isinstance(v, (int, float))]
+        if len(vals) > 1 and (len(nums) < len(vals) or max(nums) - min(nums) > 1e-6):
+            disagreement[k] = vals
+    return solution_object(
+        problem_id, raw_text, parse_stage=parse_stage,
+        retrieve_stage={"candidates_considered": considered,
+                        "multiple_matched": [pc["card_id"] for pc in per_candidate],
+                        "chain_cards": sorted({i for pc in per_candidate for i in pc["chain"]})},
+        plan_stage={"closure": "solvable (two steps) — but ambiguous", "attempts": attempts},
+        solve_stage={"per_candidate_results": per_candidate},
+        verify_stage={"disagreement_on_shared_unknowns": disagreement or
+                      "several two-step chains agree here, but each is its own method; "
+                      "the agreement may be a coincidence of these values"},
+        final_answer=None,
+        status="needs_llm_arbitration",
+        route="ambiguous_multiple_deterministic_paths",
+    )
+
+
 def solve_physics_problem(problem_id, raw_text, knowns, unknowns, topic_hint=None):
     """The single entry point — this is what gets exposed as the tool. V2: makes the
     script-vs-LLM decision an explicit, inspectable `route` instead of leaving it implicit.
@@ -492,6 +655,12 @@ def solve_physics_problem(problem_id, raw_text, knowns, unknowns, topic_hint=Non
                 status="needs_llm_arbitration",
                 route="ambiguous_multiple_deterministic_paths",
             )
+        # Still nothing: try two-step chains (find_chains). Only here, where the engine
+        # would decline, so every problem a single card answers routes as before.
+        chains = find_chains(candidates, knowns)
+        if chains:
+            return _chain_solution(problem_id, raw_text, knowns, unknowns, candidates,
+                                   attempts, chains)
         return solution_object(
             problem_id, raw_text,
             parse_stage={"knowns": knowns, "unknowns": unknowns},

@@ -586,6 +586,45 @@ GLOSSARY = {
     "A":        dict(desc="loop area", unit="m^2", aliases=["area", "loop_area"]),
     "EMF":      dict(desc="induced electromotive force", unit="V",
                      aliases=["emf", "induced_emf", "induced_voltage"]),
+
+    # --- two-step chain cards (formula_kb.CHAIN_CARDS). New names, so no existing card
+    # can close on them.
+    "v_rim":      dict(desc="speed of a point turning on a circle of radius r at angular "
+                             "speed omega, v = omega r", unit="m/s",
+                        aliases=["rim_speed", "tangential_speed", "v_tangential"]),
+    "f_fundamental": dict(desc="FUNDAMENTAL frequency (first harmonic) of a string or pipe",
+                          unit="Hz", aliases=["fundamental_frequency", "f_fund"]),
+    "n_harmonic_ref": dict(desc="harmonic number of the resonance whose frequency f_ref is "
+                                "carried over to another string or pipe (open pipe's second "
+                                "overtone = 3). Not that other system's n_harmonic",
+                           unit="dimensionless", aliases=["reference_harmonic_number"]),
+    "f_ref":      dict(desc="frequency of harmonic n_harmonic_ref of a string or pipe, "
+                             "n_harmonic_ref x f_fundamental", unit="Hz",
+                        aliases=["reference_harmonic_frequency"]),
+    "f_res_next": dict(desc="the NEXT resonance frequency above f of the same string or pipe "
+                             "(two neighbouring resonances)", unit="Hz",
+                        aliases=["next_resonance", "next_resonant_frequency"]),
+    "n_res":      dict(desc="harmonic number of the resonance f, from f and the next "
+                             "resonance above it (ASKED FOR)", unit="dimensionless",
+                        aliases=["resonance_harmonic_number"]),
+    "x_incline":  dict(desc="position along an incline at time t, measured UP the slope from "
+                             "where a block was launched up it, after it stopped and slid "
+                             "back (ASKED FOR)", unit="m",
+                        aliases=["position_on_incline", "x_along_incline"]),
+    "I_flux":     dict(desc="power per unit area falling on a surface (W/m^2), e.g. sunlight's "
+                             "solar constant", unit="W/m^2",
+                        aliases=["solar_constant", "power_flux", "irradiance"]),
+    "A_collect":  dict(desc="area that collects a power flux (a solar panel's area)",
+                        unit="m^2", aliases=["collector_area", "panel_area", "A_panel"]),
+    "eta_convert": dict(desc="fraction of collected energy that is kept or converted, "
+                              "between 0 and 1 (1% = 0.01). Not a heat engine's efficiency",
+                         unit="dimensionless",
+                         aliases=["conversion_efficiency", "conversion_fraction"]),
+    "E_collected": dict(desc="energy kept from a power flux over a time, "
+                              "eta_convert x I_flux x A_collect x t", unit="J",
+                         aliases=["energy_collected", "collected_energy"]),
+    "KE_rot":     dict(desc="ROTATIONAL kinetic energy of a spinning body", unit="J",
+                        aliases=["rotational_kinetic_energy", "KE_rotational", "rotational_KE"]),
 }
 
 # Constants are canonical names too. They are injected, never parsed, but a model

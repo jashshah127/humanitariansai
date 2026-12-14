@@ -195,7 +195,10 @@ def grade(problem_id, raw_problem, knowns, unknowns, student_answer,
     # at someone's transcript.
     # route alone is not enough: a card can close and still fail its own verification
     # ("solved -- flagged for review"). Grading against that would break the same rule.
-    if solution["route"] != "deterministic_script" or solution["status"] != "solved":
+    # A two-step chain's answer is never Verified (physics_mode.chain_reason), so it is
+    # not a reference either.
+    if (solution["route"] != "deterministic_script" or solution["status"] != "solved"
+            or (solution.get("retrieve") or {}).get("chain")):
         return GradeResult(
             assessment=Assessment.NOT_ASSESSABLE,
             feedback=("No verified reference solution exists for this problem, so it "

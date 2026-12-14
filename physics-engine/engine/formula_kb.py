@@ -2240,4 +2240,272 @@ TH006 = FormulaCard(
 
 THERMO_CARDS = [TH001, TH002, TH003, TH004, TH005, TH006]
 
-ALL_CARDS = MECHANICS_CARDS + EM_CARDS + WAVE_CARDS + THERMO_CARDS
+# ---------------------------------------------------------------- Two-step chain cards
+# Small cards that one link of a two-step chain needs (pipeline.find_chains; see
+# eval/dev_decline_analysis.md, next step 2). Each also answers its own question in one
+# step. They come LAST in ALL_CARDS so every existing problem retrieves its cards in the
+# same order as before. New output names throughout, except MECH-ROT-KE-DISK's omega,
+# which is the quantity the student is asked for.
+
+def _chain_rim_eqs(k):
+    # A point turning on a circle of radius r at angular speed omega moves at v = omega r.
+    v = S('v_rim')
+    return _subs_inputs(k, ('omega', 'r'), lambda w, r: [sp.Eq(v, w * r)])
+
+
+def _chain_rim_verify(knowns, solved):
+    # Independent route through the period: one turn takes 2 pi / omega and covers 2 pi r.
+    w, r = knowns['omega'], knowns['r']
+    if w == 0:
+        return False, "omega = 0: the point does not move"
+    period = 2 * math.pi / w
+    v = 2 * math.pi * r / period
+    ok = abs(v - solved['v_rim']) <= 1e-9 * abs(v)
+    return ok, (f"one turn of 2 pi r = {2 * math.pi * r:.6g} m in T = 2 pi/omega = "
+                f"{period:.6g} s gives {v:.6g} m/s vs card {solved['v_rim']:.6g} m/s")
+
+
+CHAIN001 = FormulaCard(
+    id="MECH-ROT-RIM-SPEED", name="Speed of a point turning on a circle, v = omega r",
+    topic="Mechanics", subtopic="Rotation",
+    applicability="A point (a whistle on a rotating arm, a mark on a wheel's rim) moving on a "
+                  "circle of radius r at constant angular speed omega. Gives its speed along "
+                  "the circle.",
+    required_knowns=['omega', 'r'], solves_for=['v_rim'],
+    build_equations=_chain_rim_eqs,
+    output_units={'v_rim': 'm/s'},
+    pitfalls="Using rpm or rev/s as rad/s (multiply rev/s by 2 pi); using the diameter as r.",
+    must_be_positive=['v_rim'],
+    verify_fn=_chain_rim_verify,
+)
+
+
+def _is_whole(x, rel=1e-9):
+    return x > 0 and abs(x - round(x)) <= rel * max(1.0, abs(x))
+
+
+def _chain_harmonic_eqs(k):
+    # The n-th harmonic of a string or pipe is n times its fundamental.
+    f_ref = S('f_ref')
+    return _subs_inputs(k, ('f_fundamental', 'n_harmonic_ref'), lambda f1, n: [
+        sp.Eq(f_ref, n * f1)])
+
+
+def _chain_harmonic_verify(knowns, solved):
+    # Independent route through periods: the n-th harmonic's period is 1/n of the
+    # fundamental's. n must be a whole number >= 1.
+    f1, n = knowns['f_fundamental'], knowns['n_harmonic_ref']
+    if not _is_whole(n):
+        return False, f"n_harmonic_ref = {n} is not a whole number >= 1"
+    period = (1 / f1) / n
+    ok = abs(1 / period - solved['f_ref']) <= 1e-9 * abs(solved['f_ref'])
+    return ok, (f"period 1/(n f1) = {period:.6g} s gives {1 / period:.6g} Hz vs card "
+                f"{solved['f_ref']:.6g} Hz")
+
+
+CHAIN002 = FormulaCard(
+    id="WAVE-HARMONIC-OF-FUNDAMENTAL", name="Frequency of a harmonic from the fundamental",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="A string or pipe whose fundamental f_fundamental is known; f_ref is its "
+                  "n_harmonic_ref-th harmonic (n = 1 the fundamental). Harmonic numbers, not "
+                  "overtone numbers: an open pipe's second overtone is n = 3, a closed pipe's "
+                  "is n = 5.",
+    required_knowns=['f_fundamental', 'n_harmonic_ref'], solves_for=['f_ref'],
+    build_equations=_chain_harmonic_eqs,
+    output_units={'f_ref': 'Hz'},
+    pitfalls="Counting overtones as harmonics; using an even harmonic of a closed pipe, which "
+             "has only odd ones.",
+    must_be_positive=['f_ref'],
+    verify_fn=_chain_harmonic_verify,
+)
+
+
+def _chain_next_eqs(k):
+    # Every harmonic present (string fixed at both ends, open pipe): neighbouring resonances
+    # differ by the fundamental, f_(n+1) - f_n = f1, so f = n f1 gives n = f / (f_next - f).
+    n, f1 = S('n_res'), S('f_fundamental')
+    return _subs_inputs(k, ('f', 'f_res_next'), lambda f, fn: [
+        sp.Eq(f1, fn - f), sp.Eq(n, f / (fn - f))])
+
+
+def _chain_next_verify(knowns, solved):
+    # n must come out a whole number: two resonances of a closed pipe (odd harmonics only,
+    # 2 f1 apart) give a half-integer and are flagged. Independent route: rebuild both
+    # resonances as n f1 and (n + 1) f1.
+    f, fn = knowns['f'], knowns['f_res_next']
+    n, f1 = solved['n_res'], solved['f_fundamental']
+    if not _is_whole(n, rel=1e-6):
+        return False, (f"n = f/(f_next - f) = {n:.6g} is not a whole number: not two "
+                       f"neighbouring resonances of a string or open pipe")
+    k = round(n)
+    ok = (abs(k * f1 - f) <= 1e-9 * abs(f) and abs((k + 1) * f1 - fn) <= 1e-9 * abs(fn))
+    return ok, (f"n = {k}, f1 = {f1:.6g} Hz: n f1 = {k * f1:.6g} Hz (stated {f:.6g}), "
+                f"(n+1) f1 = {(k + 1) * f1:.6g} Hz (stated {fn:.6g})")
+
+
+CHAIN003 = FormulaCard(
+    id="WAVE-NEXT-RESONANCE", name="Harmonic number and fundamental from two neighbouring resonances",
+    topic="Mechanics", subtopic="Vibrations and Waves",
+    applicability="A string fixed at both ends, or a pipe open at both ends (every harmonic "
+                  "present), resonates at f and at the next resonance above it, f_res_next. "
+                  "Gives the fundamental (their difference) and which harmonic f is. Not for "
+                  "a closed pipe, whose neighbouring resonances are 2 f1 apart.",
+    required_knowns=['f', 'f_res_next'], solves_for=['n_res', 'f_fundamental'],
+    build_equations=_chain_next_eqs,
+    output_units={'n_res': 'dimensionless', 'f_fundamental': 'Hz'},
+    pitfalls="Taking the lower resonance as the fundamental; using two resonances that are "
+             "not neighbours; a closed pipe (difference 2 f1).",
+    must_be_positive=['n_res', 'f_fundamental'],
+    verify_fn=_chain_next_verify,
+)
+
+
+def _chain_return_eqs(k):
+    # After stopping at its highest point (t_stop, d_up up the slope), the block slides back
+    # down with a = g (sin - mu cos) for the rest of the time; position measured up the slope
+    # from the launch point: x = d_up - a (t - t_stop)^2 / 2.
+    sin_t, cos_t = _sin_cos_deg(k['theta_deg'])
+    x = S('x_incline')
+    return _subs_inputs(k, ('t_stop', 'd_up', 't', 'mu', 'g'), lambda ts, du, t, mu, g: [
+        sp.Eq(x, du - g * (sin_t - mu * cos_t) * (t - ts)**2 / 2)])
+
+
+def _chain_return_verify(knowns, solved):
+    # Applies only after the stop, and only if gravity beats kinetic friction (tan > mu).
+    # Independent route, work-energy: the speed after sliding back for t - t_stop is
+    # v = a (t - t_stop); the distance slid back D must satisfy 1/2 v^2 = g (sin - mu cos) D.
+    th = math.radians(knowns['theta_deg'])
+    ts, du, t = knowns['t_stop'], knowns['d_up'], knowns['t']
+    mu, g = knowns['mu'], knowns['g']
+    if t < ts:
+        return False, f"t = {t:.6g} s is before the stop at t_stop = {ts:.6g} s"
+    if not math.tan(th) > mu:
+        return False, f"tan(theta) = {math.tan(th):.6g} <= mu = {mu:.6g}: it does not slide back"
+    a = g * (math.sin(th) - mu * math.cos(th))
+    v = a * (t - ts)
+    d_back = du - solved['x_incline']
+    ok = abs(0.5 * v**2 - a * d_back) <= 1e-9 * max(0.5 * v**2, 1e-300)
+    return ok, (f"sliding back {t - ts:.6g} s at {a:.6g} m/s^2 reaches {v:.6g} m/s; "
+                f"1/2 v^2 = {0.5 * v**2:.6g} vs g(sin - mu cos) D = {a * d_back:.6g} "
+                f"(D = {d_back:.6g} m)")
+
+
+CHAIN004 = FormulaCard(
+    id="MECH-DYN-INCLINE-RETURN", name="Block that stopped on an incline sliding back down",
+    topic="Mechanics", subtopic="Dynamics",
+    applicability="A block slid UP a fixed incline, stopped at its highest point after t_stop "
+                  "at d_up along the slope, and slides back down with the same kinetic "
+                  "friction (tan(theta) > mu). Gives its position x_incline up the slope from "
+                  "where it started, at time t after the start (t >= t_stop).",
+    required_knowns=['t_stop', 'd_up', 't', 'theta_deg', 'mu', 'g'], solves_for=['x_incline'],
+    build_equations=_chain_return_eqs,
+    output_units={'x_incline': 'm'},
+    pitfalls="Counting t from the stop instead of the start; using g(sin + mu cos) on the way "
+             "down (friction now points UP the slope).",
+    verify_fn=_chain_return_verify,
+)
+
+
+def _chain_flux_eqs(k):
+    # Power per unit area I_flux on an area A_collect for a time t, of which a fraction
+    # eta_convert is kept: E = eta I A t.
+    E = S('E_collected')
+    return _subs_inputs(k, ('I_flux', 'A_collect', 't', 'eta_convert'), lambda I, A, t, eta: [
+        sp.Eq(E, eta * I * A * t)])
+
+
+def _chain_flux_verify(knowns, solved):
+    # Independent route: collected power first, then energy per second times seconds.
+    # eta_convert must be a fraction in (0, 1].
+    I, A, t, eta = (knowns['I_flux'], knowns['A_collect'], knowns['t'],
+                    knowns['eta_convert'])
+    if not 0 < eta <= 1:
+        return False, f"eta_convert = {eta:.6g} is not a fraction between 0 and 1"
+    power = I * A
+    e = (power * eta) * t
+    ok = abs(e - solved['E_collected']) <= 1e-9 * abs(e)
+    return ok, (f"collected power I A = {power:.6g} W, kept {eta:.6g} of it for {t:.6g} s: "
+                f"{e:.6g} J vs card {solved['E_collected']:.6g} J")
+
+
+CHAIN005 = FormulaCard(
+    id="MECH-ENE-FLUX-COLLECTED", name="Energy collected from a steady power flux",
+    topic="Mechanics", subtopic="Work & Energy",
+    applicability="A steady flux I_flux (power per unit area, e.g. sunlight's solar constant) "
+                  "falls squarely on an area A_collect for a time t, and a fraction eta_convert "
+                  "of it is kept. Gives the energy kept.",
+    required_knowns=['I_flux', 'A_collect', 't', 'eta_convert'], solves_for=['E_collected'],
+    build_equations=_chain_flux_eqs,
+    output_units={'E_collected': 'J'},
+    pitfalls="A percentage left as a percentage (1% is 0.01); hours not converted to seconds.",
+    must_be_positive=['E_collected'],
+    verify_fn=_chain_flux_verify,
+)
+
+
+def _chain_ke_disk_eqs(k):
+    # Solid disk (or cylinder) about its axis: I = M R^2 / 2, KE = I omega^2 / 2, so
+    # omega = sqrt(4 KE / (M R^2)). Written for omega directly: one branch, omega > 0.
+    w = S('omega')
+    return _subs_inputs(k, ('KE_rot', 'M', 'R'), lambda KE, M, R: [
+        sp.Eq(w, sp.sqrt(4 * KE / (M * R**2)))])
+
+
+def _chain_ke_disk_verify(knowns, solved):
+    # Independent route through angular momentum: L = I omega, and KE = L^2 / (2 I).
+    KE, M, R = knowns['KE_rot'], knowns['M'], knowns['R']
+    inertia = 0.5 * M * R**2
+    ang_mom = inertia * solved['omega']
+    ke_back = ang_mom**2 / (2 * inertia)
+    ok = abs(ke_back - KE) <= 1e-9 * abs(KE)
+    return ok, (f"I = M R^2/2 = {inertia:.6g} kg m^2, L = I omega = {ang_mom:.6g}: "
+                f"L^2/(2I) = {ke_back:.6g} J vs stated {KE:.6g} J")
+
+
+CHAIN006 = FormulaCard(
+    id="MECH-ROT-KE-DISK", name="Angular speed of a solid disk from its rotational kinetic energy",
+    topic="Mechanics", subtopic="Rotation",
+    applicability="Solid disk or cylinder (I = M R^2 / 2) spinning about its own axis, starting "
+                  "from rest, with all of KE_rot in its rotation. Not a ring or a sphere.",
+    required_knowns=['KE_rot', 'M', 'R'], solves_for=['omega'],
+    build_equations=_chain_ke_disk_eqs,
+    output_units={'omega': 'rad/s'},
+    pitfalls="Using a ring's I = M R^2; forgetting the 1/2 in KE = I omega^2 / 2.",
+    must_be_positive=['omega'],
+    verify_fn=_chain_ke_disk_verify,
+)
+
+CHAIN_CARDS = [CHAIN001, CHAIN002, CHAIN003, CHAIN004, CHAIN005, CHAIN006]
+
+ALL_CARDS = MECHANICS_CARDS + EM_CARDS + WAVE_CARDS + THERMO_CARDS + CHAIN_CARDS
+
+
+# Two-step chain links (pipeline.find_chains). A link lets the value card `src` solves for
+# (`out`) stand in for the input `into` of card `dst`, when the problem does not give that
+# input. Only the links listed here exist: matching names across cards would chain
+# unrelated quantities (`f` is a pipe's frequency on one card and a string's on another;
+# `T` is a tension or a period). An answer reached through a link is never Verified.
+CHAIN_LINKS = [
+    # Doppler from a source moving on a circle: its speed is the rim speed (the speed
+    # along the line of sight only where it moves straight toward or away from the
+    # listener). A speed, not a direction: toward (+) and away (-) are two chains, and
+    # which one the question means (highest pitch, lowest, approaching) is not decided here.
+    dict(src="MECH-ROT-RIM-SPEED", out="v_rim", dst="WAVE-DOPPLER", into="v_source",
+         signs=(1, -1)),
+] + [
+    # A harmonic of one system gives the frequency a pipe or string card needs.
+    dict(src="WAVE-HARMONIC-OF-FUNDAMENTAL", out="f_ref", dst=dst, into="f")
+    for dst in ("WAVE-PIPE-OPEN-LENGTH", "WAVE-PIPE-CLOSED-LENGTH",
+                "WAVE-STRING-TENSION", "WAVE-STRING-FIXED")
+] + [
+    # Two neighbouring resonances give the harmonic number of the lower one. Only for
+    # systems with every harmonic: no closed-pipe card here.
+    dict(src="WAVE-NEXT-RESONANCE", out="n_res", dst=dst, into="n_harmonic")
+    for dst in ("WAVE-PIPE-OPEN-LENGTH", "WAVE-STRING-TENSION", "WAVE-STRING-FIXED")
+] + [
+    # Up an incline until it stops, then back down.
+    dict(src="MECH-DYN-INCLINE-UP", out="t_stop", dst="MECH-DYN-INCLINE-RETURN", into="t_stop"),
+    dict(src="MECH-DYN-INCLINE-UP", out="d_up", dst="MECH-DYN-INCLINE-RETURN", into="d_up"),
+    # Energy collected, then spent spinning up a disk.
+    dict(src="MECH-ENE-FLUX-COLLECTED", out="E_collected", dst="MECH-ROT-KE-DISK", into="KE_rot"),
+]
