@@ -1,0 +1,143 @@
+name: promote
+
+# Manual, approved deploys to Render, and rollbacks.
+#
+# Run it from the Actions tab: "Run workflow". It deploys one exact commit (never "latest"):
+#   - target production: by default the commit staging is running now. Staging must be running
+#     the commit, and every check on it must have passed, unless "rollback" is ticked.
+#   - the production job waits for a reviewer to approve (GitHub environment "production").
+#   - after the deploy it waits for /health to report the new commit, then smoke-tests it.
+#     If that fails it redeploys the commit that was live before, and the run is marked failed.
+#   - rollback: tick "rollback" and give the older commit; it skips the staging and check rules.
+#
+# Secrets (never in this file): RENDER_DEPLOY_HOOK, set separately on the environments
+# "production" and "staging" (Render service > Settings > Deploy Hook).
+# Note: deploying a commit through a deploy hook turns Auto-Deploy off on that service.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full 40-character commit SHA to deploy (blank = the commit staging runs now)"
+        required: false
+        default: ""
+      target:
+        description: "Where to deploy"
+        type: choice
+        options: [production, staging]
+        default: production
+      rollback:
+        description: "Rollback: skip the staging and checks rules"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+env:
+  LIVE_URL: https://physics-engine-hr0x.onrender.com
+  STAGING_URL: https://physics-engine-staging.onrender.com
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      previous: ${{ steps.plan.outputs.previous }}
+      url: ${{ steps.plan.outputs.url }}
+    steps:
+      - name: Decide what to deploy
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          set -euo pipefail
+          health() { curl -fsS --retry 5 --retry-delay 10 --retry-all-errors --max-time 90 "$1/health"; }
+          if [ "$INPUT_TARGET" = "production" ]; then url="$LIVE_URL"; else url="$STAGING_URL"; fi
+          staging_sha=$(health "$STAGING_URL" | jq -r '.commit // empty')
+          previous=$(health "$url" | jq -r '.commit // empty')
+          sha="${INPUT_COMMIT:-$staging_sha}"
+          echo "target: $INPUT_TARGET   staging runs: ${staging_sha:-unknown}   running there now: ${previous:-unknown}"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Need a full 40-character commit SHA (got '${sha}')."; exit 1
+          fi
+          gh api "repos/$REPO/commits/$sha" --jq .sha > /dev/null \
+            || { echo "::error::Commit $sha is not in this repository."; exit 1; }
+          if [ "$sha" = "$previous" ]; then
+            echo "::error::$INPUT_TARGET already runs $sha."; exit 1
+          fi
+          if [ "$INPUT_TARGET" = "production" ] && [ "$INPUT_ROLLBACK" != "true" ]; then
+            if [ "$sha" != "$staging_sha" ]; then
+              echo "::error::Staging runs ${staging_sha:-unknown}, not $sha. Deploy it to staging and test it first."; exit 1
+            fi
+            gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
+              --jq '(.check_runs | length) > 0 and all(.check_runs[]; .conclusion == "success" or .conclusion == "skipped")' \
+              | grep -qx true \
+              || { echo "::error::Not every check on $sha has passed."; exit 1; }
+          fi
+          { echo "sha=$sha"; echo "previous=$previous"; echo "url=$url"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Plan"
+            echo "- Target: $INPUT_TARGET (\`$url\`)"
+            echo "- Deploy: \`$sha\`"
+            echo "- Running now (rollback point): \`${previous:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.target }}
+    env:
+      HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      PREVIOUS: ${{ needs.prepare.outputs.previous }}
+      URL: ${{ needs.prepare.outputs.url }}
+    steps:
+      - name: Deploy, check, roll back if needed
+        run: |
+          set -uo pipefail
+          if [ -z "$HOOK" ]; then echo "::error::Secret RENDER_DEPLOY_HOOK is not set on this environment."; exit 1; fi
+          deploy() { curl -fsS --max-time 60 -X POST "${HOOK}&ref=$1" > /dev/null; }
+          wait_for() {   # up to 15 minutes for /health to report commit $1
+            for _ in $(seq 1 60); do
+              got=$(curl -fsS --max-time 30 "$URL/health" 2>/dev/null | jq -r '.commit // empty' 2>/dev/null || true)
+              [ "$got" = "$1" ] && return 0
+              sleep "${POLL_SECONDS:-15}"
+            done
+            return 1
+          }
+          smoke() {
+            curl -fsS --max-time 30 "$URL/health" | jq -e '.status == "ok" and .cards > 0' > /dev/null || return 1
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --max-time 30 \
+              -H 'Content-Type: application/json' -d '{"query":"smoke"}' "$URL/solve")
+            [ "$code" = "401" ]   # a request with no token must be refused
+          }
+          echo "Deploying $SHA"
+          if deploy "$SHA" && wait_for "$SHA" && smoke; then
+            echo "### Deployed \`$SHA\` and the smoke test passed" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::Deploy of $SHA failed or did not pass the smoke test."
+          if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$SHA" ]; then
+            echo "Rolling back to $PREVIOUS"
+            if deploy "$PREVIOUS" && wait_for "$PREVIOUS" && smoke; then
+              echo "### Deploy of \`$SHA\` failed. Rolled back to \`$PREVIOUS\` and the smoke test passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "### Deploy of \`$SHA\` failed AND the rollback to \`$PREVIOUS\` failed. Check Render now." >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::Rollback failed too. Act in the Render dashboard."
+            fi
+          else
+            echo "### Deploy of \`$SHA\` failed and there is no earlier commit to roll back to" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 1
