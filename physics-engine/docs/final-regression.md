@@ -52,7 +52,6 @@ The local database was rebuilt from scratch with all 21 migrations, including th
 - **`backfill.py` and `digest.py` are not scheduled yet** (CI/CD lead). On the live database, 18 of 23 saved
   problems have no embedding (so they don't appear in similar search or "most asked by meaning"), and no weekly
   digest exists yet.
-- **PR #26** (engine cards, external contributor) is open. If it is merged, rerun section 1.
 - **A manual click-through** on the live site as admin, user and guest is still to do (checklist below).
 
 ## 5. Manual click-through (live site)
