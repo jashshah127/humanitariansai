@@ -709,13 +709,21 @@ def _number(value):
 #             measurement ("1 m"). Not an overtone word: the 2 in "2nd overtone" is not the
 #             harmonic number;
 #   count     glossary unit "dimensionless": a number with no unit, or a percentage;
-#   measure   any other glossary unit: a number with a unit this module reads. A bare
-#             number ("0 <= t", the "1," of a piecewise pulse) is not a measurement.
+#   measure   any other glossary unit: a number with a unit this module reads, or a
+#             coefficient inside a written equation ("x = 5 cos(2t)", "sin(4x - 8t)"):
+#             a number joined to a one-letter variable ("2t", "4x", "2\\pi"), or next to
+#             sin, cos, tan, exp or e^. A bare number ("0 <= t", "t = 0", the "1," of a
+#             piecewise pulse) is not a measurement.
 # A name the glossary does not know keeps the old rule, since its kind is unknown.
 WORD_VALUE_MAX = 10
 _HARMONIC_NEXT = re.compile(
     r"(?:st|nd|rd|th)?[\s-]{0,3}(?:harmonic|mode|loop|antinode)s?\b"
     r"|\s{1,3}times\s{1,3}(?:(?:its|the|their)\s{1,3})?fundamental\b", re.IGNORECASE)
+_COEF_AFTER = re.compile(
+    r"(?:[A-Za-z\u03b1-\u03c9](?![A-Za-z])|\\(?:pi|omega)\b"
+    r"|\s{0,2}\\?(?:sin|cos|tan|exp)\b|\s{0,2}e\^)")
+_COEF_BEFORE = re.compile(
+    r"(?:\\?(?:sin|cos|tan|exp)\s{0,2}[(\[{]\s{0,2}|\be\^\{?\s{0,2}-?\s{0,2})$")
 _HARMONIC_BEFORE = re.compile(
     r"(?:\b(?:harmonic|mode)(?:\s{1,3}number)?\s{1,3}|\bn\s{0,2}=\s{0,2})$", re.IGNORECASE)
 
@@ -749,7 +757,9 @@ class _WordContext:
                 or _HARMONIC_BEFORE.search(self.scan, max(0, num.start - 24), num.start))
         if kind == "count":
             return num.mark in ("", "%")
-        return num.mark == "unit"
+        return num.mark == "unit" or bool(
+            _COEF_AFTER.match(self.scan, num.core_end)
+            or _COEF_BEFORE.search(self.scan, max(0, num.start - 12), num.start))
 
     def word_rule(self, name, v):
         """Do the named objects in the text offer exactly `v` for `name`?"""

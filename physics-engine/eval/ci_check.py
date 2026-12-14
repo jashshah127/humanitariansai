@@ -3459,6 +3459,15 @@ def word_value_rules():
         g("Released from rest at t = 0, it falls.", "v0", 0, "Released"), "word_rule")
     cases["large values keep the old rule"] = (
         g("a 40 Hz fork, 3 loops", "f", 40, "fork"), "text")
+    cases["equation coefficients ground: x = 5 cos(2t)"] = (
+        (g("x = 5 cos(2t) in SI units", "A_amp", 5, "x = 5 cos(2t)"),
+         g("x = 5 cos(2t) in SI units", "omega", 2, "the motion")), ("source", "text"))
+    cases["equation coefficients ground: sin(4x - 8t)"] = (
+        (g("y = 0.02 sin(4x - 8t) m", "k_wave", 4, "the wave"),
+         g("y = 0.02 sin(4x - 8t) m", "omega", 8, "the wave")), ("text", "text"))
+    cases["equation coefficients ground: 3 e^{-2t} cos(4\\pi t)"] = (
+        (g("x(t) = 3 e^{-2t} cos(4\\pi t)", "gamma", 2, "decays"),
+         g("x(t) = 3 e^{-2t} cos(4\\pi t)", "omega", 4, "oscillates")), ("text", "text"))
     cases["names the glossary does not know keep the old rule"] = (
         g("a 1 m string", "my_count", 1, "string"), "text")
 
@@ -3488,7 +3497,8 @@ def word_value_rules():
     flagged = sum(1 for _, want in cases.values() if want == "wrong_kind_of_number")
     return True, (f"{len(cases)} cases: {flagged} stray-number groundings flagged (1 m, "
                   "0 <= t, t = 0, 2nd overtone, no quote, 2 kg as a count); harmonic words, "
-                  "loops, n =, units, quotes and word rules still ground; end to end Needs "
+                  "loops, n =, units, equation coefficients, quotes and word rules still "
+                  "ground; end to end Needs "
                   "review vs Verified")
 
 
