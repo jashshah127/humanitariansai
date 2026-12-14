@@ -831,6 +831,23 @@ def inject_constants(knowns, unknowns=None, cards=None):
 # Fill every value from a cited source and record it in "source". A value of None
 # means "not filled in yet": it is skipped, so the problem stays a gap instead of
 # getting a guessed number.
+# Contradicting phrases for the word fills below.
+_SOUNDER = r"(?:sources?|whistles?|sirens?|horns?|(?:loud)?speakers?|forks?|emitters?|trains?)"
+_SOUND_SOURCE_AT_REST = (
+    r"\b(?:stationary|resting|motionless)\s{1,3}" + _SOUNDER + r"\b"
+    r"|\b" + _SOUNDER + r"\s{1,3}(?:(?:is|are|remains?|stays?)\s{1,3})?"
+    r"(?:stationary|at\s{1,3}rest|standing\s{1,3}still|motionless)\b")
+_LISTENER_MOVING = (
+    r"\bmoving\s{1,3}(?:observers?|listeners?)\b"
+    r"|\b(?:observers?|listeners?)\s{1,3}(?:(?:is|are)\s{1,3})?(?:moving|moves?|runs?"
+    r"|running|walks?|walking|drives?|driving|rides?|riding|approach\w{0,3}|reced\w{0,3}"
+    r"|travel\w{0,4})\b"
+    r"|\b(?:at\s{1,3}rest|stationary|standing\s{1,3}still)\s{1,3}(?:relative|with\s{1,3}"
+    r"respect)\s{1,3}to\b|\baboard\b|\bon\s{1,3}board\b")
+_OPEN_PIPE = (r"\bopen\s{1,3}(?:at\s{1,3})?both\s{1,3}ends\b|\bboth\s{1,3}ends\s{1,3}"
+              r"(?:are\s{1,3})?open\b|\bopen[\s-]{1,3}open\b"
+              r"|\bopen\s{1,3}(?:organ\s{1,3})?pipes?\b")
+
 NAMED_OBJECTS = {
     "proton": {
         "words": ["proton"],
@@ -879,6 +896,44 @@ NAMED_OBJECTS = {
         "values": {"n_harmonic": 1},
         "source": "definition: the fundamental is the first harmonic, n = 1",
     },
+    "stationary_listener": {
+        # A listener at rest (DEV CM-1990, CM-2632: "the observer is stationary" was in
+        # the model's notes, with no number to quote). Fills ONLY a missing v_observer,
+        # and only for a Doppler card ("cards"). Phrases say it of the LISTENER; not found
+        # at all when the text makes the SOURCE the stationary one, the listener moving,
+        # or the rest relative to something that may move ("at rest relative to the
+        # train").
+        "words": ["stationary listener", "stationary observer",
+                  "listener at rest", "observer at rest",
+                  "listener is at rest", "observer is at rest",
+                  "listener is stationary", "observer is stationary",
+                  "listener standing still", "observer standing still",
+                  "listener stands still", "observer stands still",
+                  "listener is standing still", "observer is standing still"],
+        "unless": _SOUND_SOURCE_AT_REST + r"|" + _LISTENER_MOVING,
+        "cards": ("WAVE-DOPPLER", "WAVE-DOPPLER-SOURCE-SPEED"),
+        "only_if_missing": True,
+        "values": {"v_observer": 0},
+        "source": "definition: a listener at rest has v_observer = 0",
+    },
+    "single_loop": {
+        # One loop (one antinode) on a string or in a pipe is the first harmonic (DEV
+        # CM-2223 shape). Fills ONLY a missing n_harmonic, for a string or pipe card, and
+        # only when the text names a string or pipe ("requires"). Not found when the text
+        # names any harmonic, overtone, mode or the fundamental (that object fills it),
+        # more than one loop or antinode, a wire loop or circuit, or an OPEN pipe, whose
+        # first harmonic has two antinodes. Bare "an antinode" is not read: "an antinode
+        # at the free end" says nothing about n.
+        "words": ["single loop", "one loop", "single antinode"],
+        "requires": r"\b(?:strings?|pipes?|tubes?|air\s{1,3}columns?|cords?|ropes?)\b",
+        "unless": r"\b(?:harmonics?|overtones?|modes?|fundamentals?|loops|antinodes)\b"
+                  r"|\b(?:wires?|coils?|circuits?|currents?)\b" + r"|" + _OPEN_PIPE,
+        "cards": ("WAVE-PIPE-OPEN", "WAVE-PIPE-CLOSED", "WAVE-STRING-FIXED",
+                  "WAVE-STRING-TENSION", "WAVE-PIPE-OPEN-LENGTH", "WAVE-PIPE-CLOSED-LENGTH"),
+        "only_if_missing": True,
+        "values": {"n_harmonic": 1},
+        "source": "definition: one loop of a standing wave is the first harmonic, n = 1",
+    },
 }
 
 
@@ -888,6 +943,9 @@ def _found_objects(problem_text):
     found = {}
     for key, obj in NAMED_OBJECTS.items():
         if obj.get("unless") and re.search(obj["unless"], problem_text, re.IGNORECASE):
+            continue
+        if obj.get("requires") and not re.search(obj["requires"], problem_text,
+                                                  re.IGNORECASE):
             continue
         for word in obj["words"]:
             m = re.search(rf"\b{re.escape(word)}s?\b", problem_text, re.IGNORECASE)
@@ -901,7 +959,7 @@ def inject_named_objects(problem_text, knowns, unknowns, cards, sources=None):
     """Fill in values that come from a named object in the problem text.
 
     Same scoping as inject_constants(): only names required by a card that solves for
-    something actually asked. Rules:
+    something actually asked (and, for an object with "cards", by one of those). Rules:
       * A number the problem states always wins. A known whose source phrase has a
         digit in it was read from the text and is kept.
       * A known with no number in its source was supplied by the model, which the
@@ -912,17 +970,23 @@ def inject_named_objects(problem_text, knowns, unknowns, cards, sources=None):
     Returns (knowns, injected, new_sources, report)."""
     sources = sources or {}
     wanted = set(unknowns or [])
-    needed = set()
+    needed, needed_by = set(), {}
     for card in cards:
         if set(card.solves_for) & wanted:
             needed |= set(card.required_knowns)
+            for name in card.required_knowns:
+                needed_by.setdefault(name, set()).add(card.id)
 
     found = _found_objects(problem_text)
     injected, new_sources = {}, {}
     report = {"found": found, "replaced_model_value": {}, "conflict": {}, "not_filled_in": {}}
 
     for name in sorted(needed):
-        offers = [k for k in found if name in NAMED_OBJECTS[k]["values"]]
+        # An object with "cards" fills only for one of those cards (v_observer = 0 for a
+        # Doppler card), even if another card in play reads the same name.
+        offers = [k for k in found if name in NAMED_OBJECTS[k]["values"]
+                  and (not NAMED_OBJECTS[k].get("cards")
+                       or needed_by[name] & set(NAMED_OBJECTS[k]["cards"]))]
         if not offers:
             continue
         if name in knowns and any(NAMED_OBJECTS[k].get("only_if_missing") for k in offers):

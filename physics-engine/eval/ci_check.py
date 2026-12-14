@@ -3195,8 +3195,10 @@ def grounding_words_rules():
                                ("2π", "at 2π rad/s", 6.2832),
                                ("1/2 km", "1/2 km away", 500.0)):
         cases[f"expression {label}"] = (status(text, "x", value), "grounded")
+    # Quoted: a bare 1 or 8 from the whole text no longer grounds a length (word values).
     cases["1/8 still grounds 1 and 8"] = (
-        (status("a 1/8 share", "x", 1), status("a 1/8 share", "x", 8)), ("grounded",) * 2)
+        (status("a 1/8 share", "x", 1, "1/8 share"), status("a 1/8 share", "x", 8, "1/8 share")),
+        ("grounded",) * 2)
     cases["expression carrying on is not read"] = (
         (status("1/2 × 10^3 m", "x", 0.5), status("sqrt(2)^3", "x", 1.4142)),
         ("not_grounded",) * 2)
@@ -3331,21 +3333,23 @@ def grounding_sign_rules():
             ("no unit, end of value", "with mu = -0.2.", "mu", 0.2),
             ("expression", "t = -√3/12 s", "t", 0.14434)):
         cases[f"dropped sign: {label}"] = (code(text, name, value), "sign_dropped")
-    for label, text, name, value in (
+    # The triangle's 4 has no unit, so it is quoted: a bare 4 from the whole text no
+    # longer grounds a length (word values); the case is about the dashes.
+    for label, text, name, value, *quote in (
             ("range 4-6 kg", "a 4-6 kg block", "m", 6),
             ("spaced range", "blocks of 4 - 6 kg", "m", 6),
             ("subtraction", "x - 4 = 0 after 4 s", "t", 4),
             ("x-axis", "along the x-axis for 4 s", "t", 4),
             ("date", "on 2026-12-09 for 9 s", "t", 9),
             ("1.5-m rope", "a 1.5-m rope", "L", 1.5),
-            ("3-4-5 triangle", "a 3-4-5 triangle", "L", 4),
+            ("3-4-5 triangle", "a 3-4-5 triangle", "L", 4, "3-4-5 triangle"),
             ("exponent", "a 2 × 10^-3 kg bead", "m", 0.002),
             ("algebra -200x", "F = -200x N/m", "k", 200),
             ("charge is a magnitude", "a -3 μC charge", "q1_abs", 3e-6),
             ("signed quantity", "v = -4 m/s", "v", 4),
             ("Celsius keeps its sign", "at -10 °C", "T_temp", 263.15),
             ("also written positive", "-4 kg and 4 kg", "m", 4)):
-        cases[f"no sign flag: {label}"] = (code(text, name, value), "grounded")
+        cases[f"no sign flag: {label}"] = (code(text, name, value, *quote), "grounded")
     cases["unit power m s^-1 is not minus one"] = (
         code("at 3 m s^-1 for 1 s", "t", 1), "grounded")
     cases["reason names the sign"] = (
@@ -3395,6 +3399,219 @@ def grounding_sign_rules():
         return False, f"wrong for: {wrong}"
     return True, (f"{len(cases)} cases: written minus kept or flagged (V004, V005); ranges, "
                   "subtraction, exponents, dates, magnitudes raise nothing")
+
+
+def word_value_rules():
+    """A value the model takes from WORDS ("form an antinode" -> n_harmonic 1, "open end"
+    -> Y_term 0) has no number in its quote, so grounding falls back to the whole text,
+    where a stray 1 ("1 m") or 0 ("0 <= t") matched it by chance (DEV replay: four such
+    answers came out Verified). A small whole number from the whole text now counts only
+    when it is written as the right kind of quantity, or a word rule supplies it."""
+    import json as _json
+    from grounding import check_grounding
+    from physics_mode import PhysicsEngineMode
+
+    def g(text, name, value, source=""):
+        e = check_grounding(text, {name: value}, {name: source}, {})[name]
+        return e.get("code") or e.get("basis")
+
+    cases = {}
+    # Stray numbers: flagged.
+    string = "A 1 m string is tied to a 40 Hz fork and driven to form an antinode."
+    cases["1 m does not ground n_harmonic 1"] = (
+        g(string, "n_harmonic", 1, "form an antinode"), "wrong_kind_of_number")
+    pulse = "A pulse of height 1 for 0 <= t < 5 us enters a 50 ohm line whose far end is open."
+    cases["0 <= t does not ground Y_term 0"] = (
+        g(pulse, "Y_term", 0, "far end is open"), "wrong_kind_of_number")
+    source = "From t = 0 a source with negligible internal resistance drives a 50 ohm line."
+    cases["t = 0 does not ground Z_term 0"] = (
+        g(source, "Z_term", 0, "negligible internal resistance"), "wrong_kind_of_number")
+    person = "A person stands 80 m from the track; let t = 0 be the closest approach."
+    cases["t = 0 does not ground v_observer 0"] = (
+        g(person, "v_observer", 0, "A person stands"), "wrong_kind_of_number")
+    cases["2nd overtone does not ground n_harmonic 2"] = (
+        g("a 2 m pipe sounding its 2nd overtone", "n_harmonic", 2, "pipe"),
+        "wrong_kind_of_number")
+    cases["no quote at all (/grade): 1 m still does not ground n_harmonic 1"] = (
+        check_grounding(string, {"n_harmonic": 1}, None, {})["n_harmonic"].get("code"),
+        "wrong_kind_of_number")
+    cases["a bare 2 does not ground a count from a unit-bearing 2 kg"] = (
+        g("a 2 kg cart and a coil", "N_turns", 2, "coil"), "wrong_kind_of_number")
+    # Real cases: still grounded.
+    cases["3rd harmonic grounds 3"] = (
+        g("a 2 m string in its 3rd harmonic", "n_harmonic", 3, "string"), "text")
+    cases["3 loops grounds 3"] = (g("a 2 m string vibrating in 3 loops", "n_harmonic", 3,
+                                    "string vibrating"), "text")
+    cases["3 times its fundamental grounds 3"] = (
+        g("a 1 m string driven at 3 times its fundamental frequency", "n_harmonic", 3,
+          "driven"), "text")
+    cases["n = 2 grounds 2"] = (g("the n = 2 standing wave on a 1 m string", "n_harmonic", 2,
+                                  "standing wave"), "text")
+    cases["fundamental grounds 1 next to a stray 1 m"] = (
+        g("A 1 m string sounds its fundamental.", "n_harmonic", 1, "sounds its"), "text")
+    cases["a 2 kg block grounds m = 2 from the whole text"] = (
+        g("A 2 kg block slides.", "m", 2, "the block"), "text")
+    cases["5 turns grounds a count"] = (g("a coil of 5 turns, 3 cm across", "N_turns", 5,
+                                          "coil"), "text")
+    cases["(a) a quote holding the number"] = (
+        g("the far end has Y_term = 0 and t >= 0", "Y_term", 0, "Y_term = 0"), "source")
+    cases["(c) a word rule supplies it"] = (
+        g("Released from rest at t = 0, it falls.", "v0", 0, "Released"), "word_rule")
+    cases["large values keep the old rule"] = (
+        g("a 40 Hz fork, 3 loops", "f", 40, "fork"), "text")
+    cases["equation coefficients ground: x = 5 cos(2t)"] = (
+        (g("x = 5 cos(2t) in SI units", "A_amp", 5, "x = 5 cos(2t)"),
+         g("x = 5 cos(2t) in SI units", "omega", 2, "the motion")), ("source", "text"))
+    cases["equation coefficients ground: sin(4x - 8t)"] = (
+        (g("y = 0.02 sin(4x - 8t) m", "k_wave", 4, "the wave"),
+         g("y = 0.02 sin(4x - 8t) m", "omega", 8, "the wave")), ("text", "text"))
+    cases["equation coefficients ground: 3 e^{-2t} cos(4\\pi t)"] = (
+        (g("x(t) = 3 e^{-2t} cos(4\\pi t)", "gamma", 2, "decays"),
+         g("x(t) = 3 e^{-2t} cos(4\\pi t)", "omega", 4, "oscillates")), ("text", "text"))
+    cases["names the glossary does not know keep the old rule"] = (
+        g("a 1 m string", "my_count", 1, "string"), "text")
+
+    def run(text, n_quote):
+        reply = _json.dumps({"knowns": {
+            "mu_linear": {"value": 0.02, "source": "0.02 kg/m"},
+            "f": {"value": 40, "source": "40 Hz"},
+            "L_string": {"value": 1, "source": "1 m"},
+            "n_harmonic": {"value": 1, "source": n_quote}},
+            "unknowns": ["m_hang"], "topic_hint": "Mechanics"})
+        return PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+
+    hang = ("A string of linear density 0.02 kg/m runs from a 40 Hz fork over a pulley 1 m "
+            "away. What hanging mass makes the string form an antinode?")
+    r = run(hang, "form an antinode")
+    cases["solve: n from words, stray 1 m -> Needs review naming n_harmonic"] = (
+        (r.verification, r.answer is not None, "n_harmonic" in r.explanation),
+        ("needs_review", True, True))
+    fund = hang.replace("form an antinode", "vibrate at its fundamental frequency")
+    r = run(fund, "fundamental frequency")
+    cases["solve: fundamental -> Verified, m = 13.06 kg"] = (
+        (r.verification, round((r.answer or {}).get("m_hang", 0), 2)), ("verified", 13.06))
+
+    wrong = {k: got for k, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    flagged = sum(1 for _, want in cases.values() if want == "wrong_kind_of_number")
+    return True, (f"{len(cases)} cases: {flagged} stray-number groundings flagged (1 m, "
+                  "0 <= t, t = 0, 2nd overtone, no quote, 2 kg as a count); harmonic words, "
+                  "loops, n =, units, equation coefficients, quotes and word rules still "
+                  "ground; end to end Needs "
+                  "review vs Verified")
+
+
+def listener_loop_fill_rules():
+    """Two engine-supplied word values (named objects), as narrow as "fundamental": a
+    stationary listener -> v_observer = 0 (Doppler cards only), a single loop or antinode
+    on a string or pipe -> n_harmonic = 1. Each fills only a MISSING value, is not found
+    when a contradicting phrase is present, and is reported as provenance "named_object"
+    with the phrase as its source. Our own wording and numbers."""
+    import json as _json
+    from collections import namedtuple
+    from formula_kb import ALL_CARDS
+    from parse import parse_problem
+    from physics_mode import PhysicsEngineMode
+    from variable_glossary import NAMED_OBJECTS, _found_objects, inject_named_objects
+
+    def k(v, src):
+        return {"value": v, "source": src}
+
+    def run(text, knowns, unknowns):
+        reply = _json.dumps({"knowns": knowns, "unknowns": unknowns,
+                             "topic_hint": "Mechanics"})
+        r = PhysicsEngineMode(llm=lambda prompt: reply).solve(text, "s1")
+        p = parse_problem(text, lambda prompt: reply)
+        return r, p
+
+    cases = {}
+    siren = {"f_source": k(500, "500 Hz"), "v_source": k(20, "20 m/s"),
+             "v_sound": k(340, "340 m/s")}
+    for label, words in (("stationary listener", "A stationary listener hears"),
+                         ("observer at rest", "An observer at rest hears"),
+                         ("observer standing still", "An observer standing still hears")):
+        text = (f"{words} a 500 Hz siren approaching at 20 m/s. Sound travels at 340 m/s. "
+                "What frequency is heard?")
+        r, p = run(text, siren, ["f_observed"])
+        cases[f"fills v_observer = 0: {label}"] = (
+            (r.verification, round((r.answer or {}).get("f_observed", 0), 2),
+             p["knowns"].get("v_observer"), p["provenance"].get("v_observer"),
+             "stationary_listener" in p["named_objects"]["found"],
+             bool(p["sources"].get("v_observer"))),
+            ("verified", 531.25, 0, "named_object", True, True))
+    for label, text in (
+            ("the source is the stationary one", "A stationary siren sounds 500 Hz; the "
+             "observer at rest beside it hears what?"),
+            ("source at rest, listener moving", "A siren at rest sounds 500 Hz while the "
+             "observer moves toward it at 20 m/s."),
+            ("listener moving", "The observer is at rest, then the observer moves off."),
+            ("at rest relative to a train", "An observer at rest relative to the train "
+             "hears its 500 Hz whistle."),
+            ("bare 'stands'", "A person stands by the track as a 500 Hz whistle passes.")):
+        cases[f"no listener fill: {label}"] = (
+            "stationary_listener" in _found_objects(text), False)
+    text = ("A stationary listener hears a 500 Hz siren approaching at 20 m/s. Sound "
+            "travels at 340 m/s. What frequency is heard?")
+    _, p = run(text, dict(siren, v_observer=k(5, "5 m/s")), ["f_observed"])
+    cases["a stated v_observer is not overridden"] = (
+        (p["knowns"]["v_observer"], p["provenance"]["v_observer"]), (5, "model"))
+    _, p = run(text, dict(siren, v_observer=k(0, "stationary listener")), ["f_observed"])
+    cases["the model's own 0 stays model, grounded by the word rule"] = (
+        (p["provenance"]["v_observer"], p["grounding"]["v_observer"].get("basis")),
+        ("model", "word_rule"))
+    # Only for a Doppler card: a card outside "cards" reading v_observer gets no fill.
+    Card = namedtuple("Card", "id solves_for required_knowns")
+    other = Card("TEST-NOT-DOPPLER", ["x_out"], ["v_observer"])
+    doppler = next(c for c in ALL_CARDS if c.id == "WAVE-DOPPLER")
+    cases["no fill for a non-Doppler card"] = (
+        (inject_named_objects(text, {}, ["x_out"], [other])[1],
+         inject_named_objects(text, {}, ["f_observed"], [doppler])[1]),
+        ({}, {"v_observer": 0}))
+    cases["only Doppler cards read v_observer"] = (
+        sorted(c.id for c in ALL_CARDS if "v_observer" in c.required_knowns),
+        sorted(NAMED_OBJECTS["stationary_listener"]["cards"]))
+
+    string = {"mu_linear": k(0.01, "0.01 kg/m"), "L_string": k(0.5, "0.5 m"),
+              "f": k(60, "60 Hz")}
+    for label, words in (("single loop", "vibrates in a single loop"),
+                         ("one loop", "vibrates in one loop"),
+                         ("single antinode", "shows a single antinode")):
+        text = (f"A string of linear density 0.01 kg/m and length 0.5 m {words} at 60 Hz. "
+                "Find the tension.")
+        r, p = run(text, string, ["T_string"])
+        cases[f"fills n_harmonic = 1: {label}"] = (
+            (r.verification, round((r.answer or {}).get("T_string", 0), 3),
+             p["knowns"].get("n_harmonic"), p["provenance"].get("n_harmonic"),
+             "single_loop" in p["named_objects"]["found"]),
+            ("verified", 36.0, 1, "named_object", True))
+    for label, text in (
+            ("more loops", "A string vibrates in a single loop, then in three loops."),
+            ("a harmonic named", "A string in one loop, then its third harmonic."),
+            ("open pipe", "A pipe open at both ends has a single antinode."),
+            ("open organ pipe", "An open organ pipe sounds with a single antinode."),
+            ("wire loop", "A string holds a single loop of wire carrying a current."),
+            ("no string or pipe", "The cart rides a single loop of track."),
+            ("bare 'an antinode'", "A string forms an antinode at its free end.")):
+        cases[f"no loop fill: {label}"] = ("single_loop" in _found_objects(text), False)
+    text = ("A string of linear density 0.01 kg/m and length 0.5 m vibrates in a single loop "
+            "at 60 Hz. Find the tension.")
+    _, p = run(text, dict(string, n_harmonic=k(2, "single loop")), ["T_string"])
+    cases["a parsed n_harmonic is not overridden"] = (
+        (p["knowns"]["n_harmonic"], p["provenance"]["n_harmonic"],
+         p["grounding"]["n_harmonic"]["status"]),
+        (2, "model", "not_grounded"))
+    cases["fundamental still fills on its own"] = (
+        sorted(_found_objects("A string sounds its fundamental in a single loop.")),
+        ["fundamental"])
+
+    wrong = {k_: got for k_, (got, want) in cases.items() if got != want}
+    if wrong:
+        return False, f"wrong for: {wrong}"
+    return True, (f"{len(cases)} cases: stationary listener / observer at rest / standing "
+                  "still -> v_observer 0 (Doppler only), single loop / one loop / single "
+                  "antinode -> n_harmonic 1; stationary source, moving listener, relative "
+                  "rest, more loops, open pipe, wire, no string quiet; stated values kept")
 
 
 def grounding_speed():
@@ -4132,6 +4349,8 @@ if __name__ == "__main__":
     check("model retries follow the quota", gemini_retry_waits)
     check("grounding keeps written minus signs", grounding_sign_rules)
     check("sign message names the quantity", sign_message_rules)
+    check("word values need their words", word_value_rules)
+    check("engine-supplied listener and loop values", listener_loop_fill_rules)
     check("grounding stays fast on long input", grounding_speed)
     check("parse prompt fences the problem", parse_prompt_fenced)
     check("parse prompt names asked quantities", parse_prompt_names_unknowns)
