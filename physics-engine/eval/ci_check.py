@@ -1503,6 +1503,18 @@ def two_step_chain_rules():
         route({"v_sound": 340, "f": 750, "n_harmonic": 5, "f_fundamental": 250,
                "n_harmonic_ref": 3}, ["L_pipe_closed"]),
         ("deterministic_script", "WAVE-PIPE-CLOSED-LENGTH", None))
+    # A single card that closes beats a chain to the same unknown through another card:
+    # the torque card answers omega although flux -> disk could too.
+    cases["closing single card beats a chain"] = (
+        route({"M": 20, "R": 0.3, "tau": 2, "t": 600, "I_flux": 1000, "A_collect": 2,
+               "eta_convert": 0.05}, ["omega"]),
+        ("deterministic_script", "MECH-ROT-TORQUE", None))
+    # So does partial closure: a string's wavelength 2L/n needs no frequency, although
+    # harmonic -> string could supply one.
+    cases["partial closure beats a chain"] = (
+        route({"L_string": 0.5, "n_harmonic": 2, "f_fundamental": 250, "n_harmonic_ref": 2},
+              ["lambda_"]),
+        ("deterministic_script", "WAVE-STRING-FIXED", None))
     # A chain that still needs a value declines.
     cases["rim speed -> Doppler without the listener's speed: declines"] = (
         route({"f_source": 600, "r": 1.5, "omega": 8, "v_sound": 340}, ["f_observed"])[0],
@@ -1533,7 +1545,7 @@ def two_step_chain_rules():
         base = {"f_source": 600, "r": 1.5, "omega": 8, "v_sound": 340, "v_observer": 0,
                 "v0": 0, "a": 2}
         sol = pipeline.solve_physics_problem("ci", "", dict(base, t=3), ["f_observed"])
-        dis = sol["verify"]["disagreement_on_shared_unknowns"]
+        dis = (sol["verify"] or {}).get("disagreement_on_shared_unknowns")
         cases["two disagreeing chains -> arbitration, both answers"] = (
             (sol["route"], sol["final_answer"], isinstance(dis, dict) and len(dis.get(
                 "f_observed", {})) == 2), ("ambiguous_multiple_deterministic_paths", None, True))
