@@ -1,10 +1,9 @@
-# One-click deploy to Render's free tier.
-#   1. Push this repo to GitHub (done)
-#   2. render.com -> New -> Blueprint -> point at the repo
-#   3. Add GEMINI_API_KEY in the dashboard (free key: aistudio.google.com/apikey)
+# Production (live) Render service. Recreate it with: render.com -> New -> Blueprint -> this repo.
+# The full recreation steps, and everything that lives outside this file, are in
+# infra/production/README.md.
 #
-# Free tier sleeps after 15 min idle and takes ~30s to wake. Fine for a demo link;
-# not fine for anything a student depends on.
+# Free tier sleeps after 15 min idle and takes ~30s to wake. A monitor pings /health every
+# 5 minutes to keep it awake (that uses most of the 750 free instance hours in a month).
 services:
   - type: web
     name: physics-engine
@@ -24,3 +23,14 @@ services:
         sync: false        # set in the dashboard, never committed
       - key: SUPABASE_PUBLISHABLE_KEY
         sync: false        # set in the dashboard, never committed
+      - key: GEMINI_PARSE_MODEL
+        value: gemini-flash-lite-latest   # the default model's free quota (20 a day) is too small
+      - key: GEMINI_TAG_MODELS
+        value: gemini-flash-lite-latest
+      - key: PYTHONUNBUFFERED
+        value: "1"         # log lines appear at once instead of after the buffer fills
+      # Deliberately NOT declared here: SUPABASE_SECRET_KEY. Setting it turns on the problem
+      # log (stores cleaned student text) and the guest limits. Leave it off live until the
+      # team has decided on student-text logging.
+      # VITE_SUPABASE_* are not needed on this service: the frontend is built before commit
+      # (frontend/dist is committed), not on Render.
