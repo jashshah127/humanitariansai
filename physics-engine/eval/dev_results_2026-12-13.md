@@ -62,12 +62,14 @@ Same model, today's prompt and glossary (which now include the pass-4 card names
 
 | ID | Outcome | Matches the key | Why not Verified |
 |---|---|---|---|
-| CE-265 | Verified | yes | — |
+| CE-265 | Needs review (was Verified) | yes | the open-circuit load `Y_term = 0` came from the words "open-circuited". It had been grounded only by the stray 0 in "0 ≤ t"; `word values need their words` now flags it |
 | CM-1600 | Needs review | yes | the beat-counting time was taken from words, not a written number |
 | CE-23 | Needs review | yes | the two coil angles were taken from words |
 | CE-519 | Needs review | yes | a pulse amplitude the formula does not need was flagged by `card used every parsed value`. The pulse really is irrelevant here, so this is a false alarm of that rule |
 | CM-1573 | declined | — | the parse gave no mode number for the clamped rod |
 | CE-30 | declined | — | the parse gave the charge as a magnitude (`q_abs`), but the plane card needs the signed `q_near_plane`. Renaming it would assume a positive charge, so it is left declined |
 
-Four of six now reach their card, and all four answers are right. One is Verified; three go to
-Needs review for the reasons shown.
+Four of six now reach their card, and all four answers are right. All four go to Needs review
+for the reasons shown. CE-265 was Verified at first; the word-value rule, added later the same
+day, moved it to Needs review. The answer is right, but its zero was never written as a number.
+Same saved replies, 0 model calls.
