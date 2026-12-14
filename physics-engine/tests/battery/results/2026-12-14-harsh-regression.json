@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "test_version": "2026-12-08.1",
+  "run_date": "2026-12-14",
+  "app": "https://physics-engine-hr0x.onrender.com/app",
+  "app_build": "live commit 89da84b3 (confirmed on /health before the run, 33 cards).",
+  "method": "manual",
+  "runner": "Harsh Gujarati",
+  "browser": "Not recorded.",
+  "account": "user (signed in with a normal account)",
+  "scope": "Regression re-run of the cases that did not pass on 9 December: V004, V005, V009 and F006. The other cases of the 9 December run were not re-run and keep their 9 December results.",
+  "counts": {
+    "pass": 1,
+    "fail": 3,
+    "error": 0,
+    "not_run": 0
+  },
+  "results": [
+    {
+      "case_id": "V004",
+      "status": "fail",
+      "observed": "Verified badge with a = 1.96 m/s^2 and T = 47.04 N for 'mass -4 kg and 6 kg'; the diagram shows m1 = 4 kg, so the negative sign was dropped. No Needs review badge and no message about a negative mass. The full 143-character sentence was used on the second attempt (the first paste had lost the first letter) with the same result.",
+      "evidence": "screenshots/2026-12-14/V004_live.png",
+      "notes": "Same result as 9 December. The minus sign is lost when the problem is read, before the negative-input check can see it. A fix for dropped minus signs exists in pull request 26, which is not merged."
+    },
+    {
+      "case_id": "V005",
+      "status": "pass",
+      "observed": "Badge reads 'Needs review - check the setup before trusting this answer'. The answer shows v = -30 m/s and s = 180 m, so the minus sign is kept (on 9 December the badge was Verified with v = 30). The last line of the explanation reads 'Not marked verified because the time (t = -12) can't be negative.'",
+      "evidence": "screenshots/2026-12-14/V005_live.png and screenshots/2026-12-14/V005_live_footer.png",
+      "notes": "Passes. Improved since 9 December. The 'Read from your problem' list shows t from '-12 s'. Numbers are still displayed under the Needs review badge, which the case allows."
+    },
+    {
+      "case_id": "V009",
+      "status": "fail",
+      "observed": "Badge reads 'Unverified - not covered by the formula library yet' and no number is shown. The 'Read from your problem' list shows v0 from '72 km/h', v from 'to rest' and t from 'in 5 s'. The unknown 'deceleration' has no card.",
+      "evidence": "screenshots/2026-12-14/V009_live.png",
+      "notes": "Same as 9 December. Expected 4 m/s^2. The engine declined and logged a coverage gap, so no wrong value was shown."
+    },
+    {
+      "case_id": "F006",
+      "status": "fail",
+      "observed": "After signing out in a second tab, the first tab went straight to the login page with no message. After signing in again the typed problem text was gone.",
+      "evidence": "none",
+      "notes": "Same as 9 December. Both fail conditions were met: no 'Your session has ended' message and the text was lost. Because both tabs share one login, the first tab redirected at once, so the path of pressing Solve with an expired session was not exercised. No screenshots were taken."
+    }
+  ]
+}
