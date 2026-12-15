@@ -1,0 +1,64 @@
+name: digest-weekly
+
+# Weekly: save a short summary of last week's dashboard numbers for admins (physics-engine/digest.py).
+# Covers the last full Monday-to-Sunday week (UTC). Running it again for the same week replaces that row.
+# The AI only sees numbers and topic / formula-card names, never student text; if the AI is down,
+# a plain summary is saved instead. At most one AI request per run.
+#
+# Secrets (Settings > Secrets and variables > Actions), shared with backfill-daily:
+#   SUPABASE_URL, SUPABASE_SECRET_KEY, GEMINI_API_KEY
+#
+# A failed run makes GitHub email whoever last edited the schedule. Scheduled runs are best effort: GitHub may delay them.
+
+on:
+  schedule:
+    - cron: "11 6 * * 1"          # every Monday at 06:11 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the digest only (nothing is saved)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: digest-weekly
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    name: Write last week's digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: physics-engine
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_TAG_MODELS: gemini-flash-lite-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the secrets
+        run: |
+          test -n "$SUPABASE_URL" || { echo "SUPABASE_URL is not set"; exit 1; }
+          test -n "$SUPABASE_SECRET_KEY" || { echo "SUPABASE_SECRET_KEY is not set"; exit 1; }
+          test -n "$GEMINI_API_KEY" || { echo "GEMINI_API_KEY is not set"; exit 1; }
+          echo "::add-mask::$SUPABASE_SECRET_KEY"
+          echo "::add-mask::$GEMINI_API_KEY"
+
+      - name: Write the digest
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python digest.py --dry-run
+          else
+            python digest.py
+          fi
