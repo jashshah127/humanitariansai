@@ -47,6 +47,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install sympy (the only library the scripts need beyond plain Python)
+        run: pip install "sympy>=1.14"
+
       - name: Check the secrets
         run: |
           test -n "$SUPABASE_URL" || { echo "SUPABASE_URL is not set"; exit 1; }
