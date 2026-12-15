@@ -160,7 +160,28 @@ def api_stats():
     return stats
 
 
+MAX_QUERY_CHARS = 1500      # same limit as the text box in the web page
+
+
+def _clean_query(body):
+    """The problem text must be a non-empty string of a sane size; anything else is a 400."""
+    q = body.get("query", "")
+    if not isinstance(q, str) or not q.strip():
+        raise BadRequest("query must be a non-empty string")
+    if len(q) > MAX_QUERY_CHARS:
+        raise BadRequest("query must be at most %d characters" % MAX_QUERY_CHARS)
+    return q
+
+
+def _clean_session(body):
+    s = body.get("session_id", "web")
+    if not isinstance(s, str) or not 0 < len(s) <= 64:
+        raise BadRequest("session_id must be a string of 1 to 64 characters")
+    return s
+
+
 def api_solve(body):
+    body = dict(body, query=_clean_query(body), session_id=_clean_session(body))
     mode = PhysicsEngineMode(_llm(), event_log=_log)
     result = mode.solve(body.get("query", ""),
                         session_id=body.get("session_id", "web"),
@@ -182,6 +203,7 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Content-Security-Policy": "frame-ancestors 'none'",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000",
 }
 
 # Largest request body accepted. The biggest real body is a /grade with a parsed problem
@@ -375,7 +397,7 @@ def api_parse(body):
     the problem is parsed once: a second parse can name a quantity differently and make
     the student's answer miss (parses vary between runs; see the benchmark notes).
     """
-    query = body.get("query", "")
+    query = _clean_query(body)
     parsed = parse_problem(query, _llm())
     solution = solve_physics_problem("web", query, parsed["knowns"], parsed["unknowns"],
                                      topic_hint=parsed.get("topic_hint"))
@@ -657,7 +679,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413, {"error": "request too large"})
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
-        except ValueError:               # bad JSON, or bytes that aren't valid text
+        except (ValueError, RecursionError):               # bad JSON, or bytes that aren't valid text
             return self._send(400, {"error": "invalid JSON body"})
         if not isinstance(body, dict):
             return self._send(400, {"error": "the JSON body must be an object"})

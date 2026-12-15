@@ -95,6 +95,10 @@ class EventLog:
             event["student_id"] = student_id
 
         self.events.append(event)
+
+        if len(self.events) > 5000:      # keep memory bounded
+
+            del self.events[:len(self.events) - 5000]
         if self.sink:
             self.sink(event)
         return event
