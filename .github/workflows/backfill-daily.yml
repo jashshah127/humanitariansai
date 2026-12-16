@@ -1,0 +1,68 @@
+name: backfill-daily
+
+# Daily: fill missing tags and embeddings in problems_log (physics-engine/backfill.py).
+# Fills only rows that are missing them and never overwrites. Stops by itself if the AI quota runs out.
+# Default is 20 rows per job (tags, then embeddings) with a pause between AI calls: the free AI tier is small.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_URL          the project URL
+#   SUPABASE_SECRET_KEY   the server (secret) key. It can write to every table: keep it only here, never on Render or in a file
+#   GEMINI_API_KEY        the key the live service uses
+#
+# A failed run makes GitHub email whoever last edited the schedule. Scheduled runs are best effort: GitHub may delay them.
+
+on:
+  schedule:
+    - cron: "43 6 * * *"          # every day at 06:43 UTC (about 1:43 AM in Boston)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only count what is missing (no AI calls, no writes)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backfill-daily
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Fill missing tags and embeddings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: physics-engine
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_TAG_MODELS: gemini-flash-lite-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install sympy (the only library the scripts need beyond plain Python)
+        run: pip install "sympy>=1.14"
+
+      - name: Check the secrets
+        run: |
+          test -n "$SUPABASE_URL" || { echo "SUPABASE_URL is not set"; exit 1; }
+          test -n "$SUPABASE_SECRET_KEY" || { echo "SUPABASE_SECRET_KEY is not set"; exit 1; }
+          test -n "$GEMINI_API_KEY" || { echo "GEMINI_API_KEY is not set"; exit 1; }
+          echo "::add-mask::$SUPABASE_SECRET_KEY"
+          echo "::add-mask::$GEMINI_API_KEY"
+
+      - name: Fill missing tags and embeddings
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python backfill.py --dry-run
+          else
+            python backfill.py --limit 20 --pause 7
+          fi
